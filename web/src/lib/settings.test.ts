@@ -29,7 +29,12 @@ describe('saved sign-in', () => {
   it('keeps the token in the Keystore when it works', async () => {
     await setToken('tok')
     expect(await getToken()).toBe('tok')
-    expect(localStorage.length).toBe(0)
+  })
+
+  it('stays signed in when the Keystore is lost between opens', async () => {
+    await setToken('tok')
+    store.clear()
+    expect(await getToken()).toBe('tok')
   })
 
   it('stays signed in when the Keystore fails on this phone', async () => {

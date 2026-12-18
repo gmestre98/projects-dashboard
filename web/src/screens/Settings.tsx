@@ -2,12 +2,20 @@ import { useEffect, useState } from 'react'
 import { Header, Label, Segmented } from '../components/ui.tsx'
 import { registerDevice, saveBudget } from '../lib/api.ts'
 import { enablePush, isNative } from '../lib/native.ts'
-import { applyTheme, getTheme, getToken, setToken, type Theme } from '../lib/settings.ts'
+import {
+  applyTheme,
+  getTheme,
+  getToken,
+  setToken,
+  tokenSource,
+  type Theme,
+} from '../lib/settings.ts'
+import { Capacitor } from '@capacitor/core'
 import { useStore } from '../lib/storeContext.ts'
 import { SignIn } from './SignIn.tsx'
 
 export function Settings() {
-  const { snap, act, reconnect, error } = useStore()
+  const { snap, act, reconnect, error, api } = useStore()
   const [token, setTokenText] = useState('')
   const [hasToken, setHasToken] = useState(false)
   const [pushStatus, setPushStatus] = useState<string | null>(null)
@@ -149,6 +157,10 @@ export function Settings() {
           ['dark', 'Dark'],
         ]}
       />
+      <p className="meta">
+        Version {__APP_VERSION__} · {Capacitor.isNativePlatform() ? 'Android app' : 'browser'} ·
+        sign-in: {tokenSource} · inbox: {api ? (error ? `error: ${error}` : 'connected') : 'none'}
+      </p>
     </>
   )
 }

@@ -4,6 +4,9 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 // Served from GitHub Pages at /projects-dashboard/; the Android shell loads that URL.
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify((process.env.GITHUB_SHA ?? 'local').slice(0, 7)),
+  },
   base: process.env.VITE_BASE ?? '/projects-dashboard/',
   plugins: [
     react(),
