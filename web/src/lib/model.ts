@@ -21,6 +21,7 @@ export function viewOf(item: Item): View {
   if (item.status === 'failed') return { label: 'Failed', tone: 'needs', rank: 1 }
   if (item.status === 'working') return { label: 'Working', tone: 'working', rank: 2 }
   if (item.running) return { label: 'Starting', tone: 'working', rank: 2 }
+  if (item.status === 'queued') return { label: 'Queued', tone: 'working', rank: 2 }
   if (item.status === 'proposed') return { label: 'Proposed', tone: 'quiet', rank: 3 }
   if (item.status === 'scheduled')
     return { label: item.runAt ? `Scheduled · ${item.runAt}` : 'Scheduled', tone: 'quiet', rank: 4 }

@@ -62,7 +62,7 @@ export function NewPrompt({
 
   const submitLabel = {
     save: 'Save to backlog',
-    run: 'Start the agent',
+    run: 'Queue it',
     schedule: 'Schedule it',
     repeat: 'Save recurring prompt',
   }[mode]

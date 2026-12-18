@@ -1,10 +1,11 @@
-// Runs every 15 minutes in GitHub Actions. Starts due and recurring prompts, holds back
+// Runs every 30 minutes in GitHub Actions. Queues due and recurring prompts, releases at
+// most one queued prompt per project once its previous prompt finished, holds back
 // paused or over-budget projects, warns at 80% of a budget, and writes the daily summary.
 // Logs only issue numbers: this repo is public, the inbox is private.
 
 import { DEFAULT_PROJECTS, type BudgetsFile, type ProjectsFile } from '../shared/config.ts'
 import type { GitHub } from '../shared/github.ts'
-import { RUN_LABEL, promptBody, toItem, withStatus, writeMarker, type Item, type RawIssue } from '../shared/issues.ts'
+import { QUEUED, RUN_LABEL, promptBody, toItem, withStatus, writeMarker, type Item, type RawIssue } from '../shared/issues.ts'
 import { nextRun } from '../shared/recurrence.ts'
 import { lisbonDay, lisbonParts, parseLisbon, weekStart } from '../shared/time.ts'
 import { formatTokens, projectTokens, totalTokens, usageOf } from '../shared/usage.ts'
@@ -64,8 +65,8 @@ async function startScheduled(ctx: Ctx) {
       }
       continue
     }
-    await ctx.gh.updateIssue(item.number, { labels: withStatus(labelsOf(ctx, item.number), RUN_LABEL) })
-    ctx.log(`started scheduled #${item.number}`)
+    await ctx.gh.updateIssue(item.number, { labels: withStatus(labelsOf(ctx, item.number), QUEUED) })
+    ctx.log(`queued scheduled #${item.number}`)
   }
 }
 
@@ -97,12 +98,45 @@ async function startRecurring(ctx: Ctx) {
     const created = await ctx.gh.createIssue(
       `${t.title} · run ${runs}`,
       writeMarker(promptBody(t.prompt), { template: t.number }),
-      ['kind:prompt', `project:${t.project}`, RUN_LABEL],
+      ['kind:prompt', `project:${t.project}`, QUEUED],
     )
     await ctx.gh.updateIssue(t.number, {
       body: writeMarker(raw.body, { ...t.marker, nextRun: following, runs, lastRun: created.number }),
     })
     ctx.log(`opened run #${created.number} from recurring #${t.number}`)
+  }
+}
+
+/** A project is busy while a prompt of it is released, running or waiting on the owner. */
+export function busyProjects(items: Item[]): Set<string> {
+  const busy = new Set<string>()
+  for (const i of items)
+    if (i.open && i.project && (i.running || i.status === 'working' || i.status === 'needs-you')) busy.add(i.project)
+  return busy
+}
+
+/** Releases the oldest queued prompt of every free project to the runner. */
+async function releaseQueued(ctx: Ctx) {
+  const open = (await ctx.gh.issues({ state: 'open' })).map((r) => {
+    ctx.raw.set(r.number, r)
+    return toItem(r)
+  })
+  const busy = busyProjects(open)
+  const queued = open.filter((i) => i.status === 'queued' && i.project).sort((a, b) => a.number - b.number)
+  for (const item of queued) {
+    const project = item.project!
+    if (busy.has(project)) continue
+    busy.add(project)
+    const reason = blockReason(ctx, project)
+    if (reason) {
+      if (!item.marker.heldFor) {
+        await ctx.gh.comment(item.number, `Held back: ${reason}. It starts once that changes.`)
+        await ctx.gh.updateIssue(item.number, { body: writeMarker(ctx.raw.get(item.number)!.body, { ...item.marker, heldFor: reason }) })
+      }
+      continue
+    }
+    await ctx.gh.updateIssue(item.number, { labels: withStatus(labelsOf(ctx, item.number), RUN_LABEL) })
+    ctx.log(`released #${item.number}`)
   }
 }
 
@@ -178,6 +212,7 @@ export async function runScheduler(gh: Inbox, now: Date, push: Push, log: (m: st
   }
   await startScheduled(ctx)
   await startRecurring(ctx)
+  await releaseQueued(ctx)
   await budgetAlerts(ctx)
   await dailySummaries(ctx)
 }

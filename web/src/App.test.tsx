@@ -26,12 +26,16 @@ describe('App', () => {
       screen.getByPlaceholderText(/What should the agent do/),
       'Add the rugby games',
     )
-    await userEvent.click(screen.getByRole('button', { name: 'Start the agent' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Queue it' }))
     await waitFor(() =>
       expect([...inbox.store.values()].some((i) => i.title === 'Add the rugby games')),
     )
     const created = [...inbox.store.values()].find((i) => i.title === 'Add the rugby games')!
-    expect(created.labels.map((l) => l.name)).toEqual(['kind:prompt', 'project:khiimori', 'run'])
+    expect(created.labels.map((l) => l.name)).toEqual([
+      'kind:prompt',
+      'project:khiimori',
+      'status:queued',
+    ])
   })
 
   it('asks for a token when there is none', () => {

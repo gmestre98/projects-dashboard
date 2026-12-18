@@ -139,3 +139,29 @@ test('daily summary at 21:30 Lisbon, once per project per day', async () => {
   assert.match(benfica.body!, /Futsal times/)
   assert.equal(benfica.state, 'closed')
 })
+
+test('releases one queued prompt per project, only once its previous prompt finished', async () => {
+  const gh = new FakeInbox()
+  const busy = gh.add('Working', promptBody('a'), ['kind:prompt', 'project:khiimori', 'status:working'])
+  const waiting = gh.add('Next', promptBody('b'), ['kind:prompt', 'project:khiimori', 'status:queued'])
+  const first = gh.add('First', promptBody('c'), ['kind:prompt', 'project:benfica', 'status:queued'])
+  const second = gh.add('Second', promptBody('d'), ['kind:prompt', 'project:benfica', 'status:queued'])
+  await runScheduler(gh, at('2026-12-18T12:00:00Z'), noPush)
+  assert.deepEqual(gh.labels(waiting), ['kind:prompt', 'project:khiimori', 'status:queued'])
+  assert.deepEqual(gh.labels(first), ['kind:prompt', 'project:benfica', 'run'])
+  assert.deepEqual(gh.labels(second), ['kind:prompt', 'project:benfica', 'status:queued'])
+
+  // Khiimori's prompt finishes; Benfica's released prompt hasn't started yet.
+  gh.store.get(busy)!.state = 'closed'
+  await runScheduler(gh, at('2026-12-18T12:30:00Z'), noPush)
+  assert.deepEqual(gh.labels(waiting), ['kind:prompt', 'project:khiimori', 'run'])
+  assert.deepEqual(gh.labels(second), ['kind:prompt', 'project:benfica', 'status:queued'])
+})
+
+test('a prompt waiting on the owner keeps its project busy', async () => {
+  const gh = new FakeInbox()
+  gh.add('Asks', promptBody('a'), ['kind:prompt', 'project:benfica', 'status:needs-you'])
+  const next = gh.add('Next', promptBody('b'), ['kind:prompt', 'project:benfica', 'status:queued'])
+  await runScheduler(gh, at('2026-12-18T12:00:00Z'), noPush)
+  assert.deepEqual(gh.labels(next), ['kind:prompt', 'project:benfica', 'status:queued'])
+})

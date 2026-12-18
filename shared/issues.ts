@@ -1,7 +1,7 @@
 // How inbox issues map to prompts, sessions and summaries. Used by the app and the scheduler.
 
 export type Kind = 'prompt' | 'recurring' | 'session' | 'summary' | 'alert'
-export type Status = 'scheduled' | 'working' | 'needs-you' | 'failed' | 'paused' | 'proposed'
+export type Status = 'queued' | 'scheduled' | 'working' | 'needs-you' | 'failed' | 'paused' | 'proposed'
 
 /** Per Lisbon day, per model: [input, output, cacheRead, cacheWrite] tokens. */
 export type Usage = Record<string, Record<string, number[]>>
@@ -119,6 +119,12 @@ export function toItem(raw: RawIssue): Item {
     url: raw.html_url,
   }
 }
+
+/**
+ * Waiting for its project to be free. The scheduler releases at most one queued prompt
+ * per project every 30 minutes, and only when that project's previous prompt finished.
+ */
+export const QUEUED = 'status:queued'
 
 /** The label that starts the runner. (run:<slug> is the older per-project form.) */
 export const RUN_LABEL = 'run'
