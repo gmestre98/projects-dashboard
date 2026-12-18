@@ -2,6 +2,7 @@
 // localStorage only in a browser.
 
 import { Capacitor } from '@capacitor/core'
+import { note } from './diag.ts'
 
 export type Theme = 'system' | 'light' | 'dark'
 
@@ -48,24 +49,30 @@ export async function getToken(): Promise<string | null> {
         tokenSource = 'keystore'
         return value
       }
-    } catch {
-      // not in the Keystore: use the app's storage below
+    } catch (e) {
+      note(`keystore read: ${(e as Error).message}`)
     }
   }
   const value = local(TOKEN_KEY)
   tokenSource = value ? 'app storage' : 'none'
+  note(`sign-in found: ${tokenSource}`)
   return value
 }
 
 export async function setToken(token: string | null): Promise<void> {
   setLocal(TOKEN_KEY, token)
+  tokenSource = token ? 'app storage' : 'none'
+  note(token ? `sign-in saved (app storage ${local(TOKEN_KEY) ? 'ok' : 'FAILED'})` : 'signed out')
   const s = await secure()
   if (!s) return
   try {
-    if (token) await s.set({ key: TOKEN_KEY, value: token })
-    else await s.remove({ key: TOKEN_KEY })
-  } catch {
-    // Keystore unavailable: the app's storage keeps the sign-in
+    if (token) {
+      await s.set({ key: TOKEN_KEY, value: token })
+      tokenSource = 'keystore'
+      note('sign-in saved (keystore ok)')
+    } else await s.remove({ key: TOKEN_KEY })
+  } catch (e) {
+    note(`keystore write: ${(e as Error).message}`)
   }
 }
 

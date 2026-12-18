@@ -7,6 +7,7 @@ import {
   waitForToken,
   type DeviceCode,
 } from '../lib/githubAuth.ts'
+import { note } from '../lib/diag.ts'
 import { openLink } from '../lib/native.ts'
 import { setToken } from '../lib/settings.ts'
 
@@ -33,6 +34,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) 
       setCode(null)
       signedIn.current(token)
     } catch (e) {
+      note(`sign-in stopped: ${(e as Error).message}`)
       if (ctrl.signal.aborted) return
       savePending(null)
       setCode(null)
@@ -43,6 +45,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) 
   // Picks up a sign-in that was in progress when Android closed the app.
   useEffect(() => {
     const pending = loadPending()
+    if (pending) note('resuming sign-in after the app restarted')
     if (pending && canSignIn()) void Promise.resolve(pending).then(finish)
     return () => abort.current?.abort()
   }, [finish])
@@ -53,6 +56,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) 
     setError(null)
     try {
       const c = await startSignIn()
+      note('sign-in started')
       savePending(c)
       setCode(c)
       await navigator.clipboard?.writeText(c.userCode).catch(() => undefined)

@@ -3,6 +3,7 @@
 // GitHub's device-flow endpoints don't allow browser (CORS) calls, so this works in the
 // Android app, where CapacitorHttp sends the requests natively.
 
+import { note } from './diag.ts'
 import { isNative } from './native.ts'
 
 /** Public client id of the "Projects dashboard" OAuth app (not a secret). */
@@ -103,9 +104,11 @@ export async function waitForToken(
         device_code: code.deviceCode,
         grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
       })
-    } catch {
+    } catch (e) {
+      note(`poll: ${(e as Error).message}`)
       continue
     }
+    note(`poll: ${r.access_token ? 'token received' : (r.error ?? 'no answer')}`)
     if (r.access_token) return r.access_token
     if (r.error === 'slow_down') interval += 5
     else if (r.error === 'access_denied') throw new Error('Sign-in was cancelled on GitHub.')

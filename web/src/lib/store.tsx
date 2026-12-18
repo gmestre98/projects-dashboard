@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { load, makeInbox, readCache, type InboxApi, type Snapshot } from './api.ts'
 import { MockInbox } from './mock.ts'
+import { note } from './diag.ts'
 import { getToken } from './settings.ts'
 import { StoreContext } from './storeContext.ts'
 
@@ -67,8 +68,17 @@ export function StoreProvider({ children, inbox }: { children: ReactNode; inbox?
     if (!api) return
     let live = true
     load(api).then(
-      (s) => live && (setSnap(s), setError(null)),
-      (e: Error) => live && setError(e.message),
+      (s) => {
+        note(`inbox loaded: ${s.projects.length} projects`)
+        if (live) {
+          setSnap(s)
+          setError(null)
+        }
+      },
+      (e: Error) => {
+        note(`inbox failed: ${e.message}`)
+        if (live) setError(e.message)
+      },
     )
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') void refresh()

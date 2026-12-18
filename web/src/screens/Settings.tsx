@@ -12,6 +12,7 @@ import {
 } from '../lib/settings.ts'
 import { Capacitor } from '@capacitor/core'
 import { storageSince } from '../lib/settings.ts'
+import { notes } from '../lib/diag.ts'
 import { useStore } from '../lib/storeContext.ts'
 import { SignIn } from './SignIn.tsx'
 
@@ -163,6 +164,12 @@ export function Settings() {
         sign-in: {tokenSource} · storage since {storageSince()} · inbox:{' '}
         {api ? (error ? `error: ${error}` : 'connected') : 'none'}
       </p>
+      <details className="meta">
+        <summary>Diagnostics</summary>
+        <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12 }}>
+          {notes().join('\n') || 'Nothing yet.'}
+        </pre>
+      </details>
     </>
   )
 }
