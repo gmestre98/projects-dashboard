@@ -23,6 +23,13 @@ export function Settings() {
     setHasToken(!!token.trim())
     setTokenText('')
     await reconnect()
+    if (token.trim()) location.hash = '#/'
+  }
+
+  async function signOut() {
+    await setToken(null)
+    setHasToken(false)
+    await reconnect()
   }
 
   async function turnOnPush() {
@@ -43,35 +50,48 @@ export function Settings() {
       {message && <p className="callout callout--quiet">{message}</p>}
 
       <Label>GitHub</Label>
-      <SignIn
-        onSignedIn={() => {
-          setHasToken(true)
-          void reconnect()
-        }}
-      />
-      <div className="card">
-        <strong>{hasToken ? 'Signed in' : 'Or use a personal access token'}</strong>
-        <p className="meta">
-          {hasToken
-            ? error
-              ? `Saved, but GitHub refused it: ${error}`
-              : 'Saved on this device.'
-            : 'Needed to read and write your private inbox.'}
-        </p>
-        <div className="field">
-          <input
-            type="password"
-            value={token}
-            autoComplete="off"
-            placeholder={hasToken ? 'Paste a new token to replace it' : 'github_pat_…'}
-            onChange={(e) => setTokenText(e.target.value)}
-            aria-label="GitHub token"
-          />
-          <button type="button" className="pill" onClick={() => void saveToken()}>
-            {hasToken ? 'Replace' : 'Save'}
-          </button>
+      {hasToken ? (
+        <div className="card">
+          <strong>Signed in</strong>
+          <p className="meta">
+            {error ? `GitHub refused the sign-in: ${error}` : 'Saved on this device.'}
+          </p>
+          <div className="field">
+            <a className="btn-primary" href="#/">
+              Open projects
+            </a>
+            <button type="button" className="pill" onClick={() => void signOut()}>
+              Sign out
+            </button>
+          </div>
         </div>
-      </div>
+      ) : (
+        <>
+          <SignIn
+            onSignedIn={() => {
+              setHasToken(true)
+              void reconnect().then(() => (location.hash = '#/'))
+            }}
+          />
+          <div className="card">
+            <strong>Or use a personal access token</strong>
+            <p className="meta">Needed to read and write your private inbox.</p>
+            <div className="field">
+              <input
+                type="password"
+                value={token}
+                autoComplete="off"
+                placeholder="github_pat_…"
+                onChange={(e) => setTokenText(e.target.value)}
+                aria-label="GitHub token"
+              />
+              <button type="button" className="pill" onClick={() => void saveToken()}>
+                Save
+              </button>
+            </div>
+          </div>
+        </>
+      )}
 
       <Label>Notifications</Label>
       <div className="card">
