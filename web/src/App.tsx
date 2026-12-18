@@ -1,4 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { Item } from '../../shared/issues.ts'
+import { registerDevice } from './lib/api.ts'
+import { note } from './lib/diag.ts'
+import { parentOf } from './lib/model.ts'
+import { listenForBack, rememberPush, renewedPushToken } from './lib/native.ts'
+import { findUpdate, type Update } from './lib/update.ts'
 import { useStore } from './lib/storeContext.ts'
 import { Home } from './screens/Home.tsx'
 import { ItemDetail } from './screens/ItemDetail.tsx'
@@ -29,13 +35,55 @@ function useNow() {
   return now
 }
 
+/** Looks for a newer Android build when the app opens or comes back. */
+function useUpdate() {
+  const [update, setUpdate] = useState<Update | null>(null)
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState === 'visible')
+        findUpdate().then(setUpdate, (e: Error) => note(`update check: ${e.message}`))
+    }
+    check()
+    document.addEventListener('visibilitychange', check)
+    return () => document.removeEventListener('visibilitychange', check)
+  }, [])
+  return update
+}
+
 export function App() {
   const hash = useHash()
   const now = useNow()
-  const { api } = useStore()
-  const [composer, setComposer] = useState(false)
+  const { api, snap } = useStore()
+  const [composer, setComposer] = useState<true | Item | null>(null)
+  const update = useUpdate()
   const project = hash.match(/^#\/p\/([^/]+)/)?.[1]
   const item = hash.match(/^#\/i\/(\d+)/)?.[1]
+
+  const goBack = useRef<() => boolean>(() => false)
+  useEffect(() => {
+    goBack.current = () => {
+      if (composer) {
+        setComposer(null)
+        return true
+      }
+      const owner = snap?.items.find((i) => i.number === Number(item))?.project ?? null
+      const up = parentOf(hash, owner)
+      if (up) location.hash = up
+      return up !== null
+    }
+  }, [composer, hash, item, snap])
+  useEffect(() => listenForBack(() => goBack.current()), [])
+
+  useEffect(() => {
+    if (!api) return
+    renewedPushToken()
+      .then(async (token) => {
+        if (!token) return
+        await registerDevice(api, token)
+        rememberPush(token)
+      })
+      .catch((e: Error) => note(`push token: ${e.message}`))
+  }, [api])
 
   let screen
   if (!api && hash !== '#/settings') {
@@ -54,14 +102,19 @@ export function App() {
     screen = (
       <ProjectScreen slug={decodeURIComponent(project)} now={now} onNew={() => setComposer(true)} />
     )
-  else if (item) screen = <ItemDetail number={Number(item)} now={now} />
-  else screen = <Home now={now} onNew={() => setComposer(true)} />
+  else if (item) screen = <ItemDetail number={Number(item)} now={now} onEdit={setComposer} />
+  else screen = <Home now={now} onNew={() => setComposer(true)} update={update} />
 
   return (
     <main className="app">
       {screen}
       {composer && (
-        <NewPrompt defaultProject={project} now={now} onClose={() => setComposer(false)} />
+        <NewPrompt
+          defaultProject={project}
+          edit={composer === true ? undefined : composer}
+          now={now}
+          onClose={() => setComposer(null)}
+        />
       )}
     </main>
   )

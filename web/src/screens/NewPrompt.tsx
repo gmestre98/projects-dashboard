@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
+import type { Item } from '../../../shared/issues.ts'
 import { nextRun } from '../../../shared/recurrence.ts'
 import { formatLisbon, parseLisbon } from '../../../shared/time.ts'
 import { Label, Segmented, Sheet } from '../components/ui.tsx'
-import { createPrompt, type Mode } from '../lib/api.ts'
+import { createPrompt, updatePrompt, type Mode } from '../lib/api.ts'
 import { useStore } from '../lib/storeContext.ts'
 
 const DRAFT_KEY = 'pd.draft'
@@ -15,29 +16,55 @@ const REPEATS: [string, string][] = [
 ]
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
+/** A saved rule as the sheet's fields. */
+function ruleFields(rule: string | null) {
+  const w = rule?.trim().split(/\s+/) ?? []
+  const kind = w[0]?.toLowerCase()
+  if (w.length === 2 && (kind === 'daily' || kind === 'weekdays'))
+    return { kind, day: 'Mon', time: w[1], cron: '0 8 * * 1-5' }
+  if (w.length === 3 && kind === 'weekly')
+    return {
+      kind,
+      day: DAYS.find((d) => d.toLowerCase() === w[1].slice(0, 3).toLowerCase()) ?? 'Mon',
+      time: w[2],
+      cron: '0 8 * * 1-5',
+    }
+  if (rule) return { kind: 'custom', day: 'Mon', time: '08:00', cron: rule }
+  return { kind: 'weekdays', day: 'Mon', time: '08:00', cron: '0 8 * * 1-5' }
+}
+
+function modeOf(item: Item): Mode {
+  if (item.kind === 'recurring') return 'repeat'
+  if (item.status === 'scheduled') return 'schedule'
+  return item.status === 'queued' ? 'run' : 'save'
+}
+
 function tomorrowAt8(now: Date) {
   return formatLisbon(new Date(now.getTime() + 864e5)).slice(0, 10) + ' 08:00'
 }
 
 export function NewPrompt({
   defaultProject,
+  edit,
   now,
   onClose,
 }: {
   defaultProject?: string
+  edit?: Item // change this prompt instead of adding one
   now: Date
   onClose: () => void
 }) {
   const { snap, act } = useStore()
   const projects = snap?.projects ?? []
-  const [project, setProject] = useState(defaultProject ?? projects[0]?.slug ?? '')
-  const [prompt, setPrompt] = useState(() => localStorage.getItem(DRAFT_KEY) ?? '')
-  const [mode, setMode] = useState<Mode>('run')
-  const [runAt, setRunAt] = useState(tomorrowAt8(now))
-  const [repeatKind, setRepeatKind] = useState('weekdays')
-  const [repeatDay, setRepeatDay] = useState('Mon')
-  const [repeatTime, setRepeatTime] = useState('08:00')
-  const [cron, setCron] = useState('0 8 * * 1-5')
+  const [project, setProject] = useState(edit?.project ?? defaultProject ?? projects[0]?.slug ?? '')
+  const [prompt, setPrompt] = useState(() => edit?.prompt ?? localStorage.getItem(DRAFT_KEY) ?? '')
+  const [mode, setMode] = useState<Mode>(edit ? modeOf(edit) : 'run')
+  const [runAt, setRunAt] = useState(edit?.runAt ?? tomorrowAt8(now))
+  const [saved] = useState(() => ruleFields(edit?.repeat ?? null))
+  const [repeatKind, setRepeatKind] = useState(saved.kind)
+  const [repeatDay, setRepeatDay] = useState(saved.day)
+  const [repeatTime, setRepeatTime] = useState(saved.time)
+  const [cron, setCron] = useState(saved.cron)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -53,7 +80,7 @@ export function NewPrompt({
         const next = nextRun(rule, now)
         return next ? `Next run: ${formatLisbon(next)}` : 'No run in the next year'
       }
-      if (mode === 'schedule') return parseLisbon(runAt) ? null : 'Use the format 2026-12-19 08:00'
+      if (mode === 'schedule') return parseLisbon(runAt) ? null : 'Choose a day and a time'
     } catch (e) {
       return (e as Error).message
     }
@@ -62,7 +89,7 @@ export function NewPrompt({
 
   const submitLabel = {
     save: 'Save to backlog',
-    run: 'Queue it',
+    run: 'Run it',
     schedule: 'Schedule it',
     repeat: 'Save recurring prompt',
   }[mode]
@@ -70,17 +97,18 @@ export function NewPrompt({
   async function submit() {
     if (!prompt.trim()) return setError('Write the prompt first.')
     setBusy(true)
+    const fields = { project, prompt, mode, runAt, repeat: rule }
     const err = await act((api) =>
-      createPrompt(api, { project, prompt, mode, runAt, repeat: rule }, now),
+      edit ? updatePrompt(api, edit, fields, now) : createPrompt(api, fields, now),
     )
     setBusy(false)
     if (err) return setError(err)
-    localStorage.removeItem(DRAFT_KEY)
+    if (!edit) localStorage.removeItem(DRAFT_KEY)
     onClose()
   }
 
   return (
-    <Sheet title="New prompt" onClose={onClose}>
+    <Sheet title={edit ? 'Edit prompt' : 'New prompt'} onClose={onClose}>
       <label className="field">
         <Label>Project</Label>
         <select value={project} onChange={(e) => setProject(e.target.value)}>
@@ -99,7 +127,7 @@ export function NewPrompt({
           placeholder="What should the agent do? Describe the outcome, not the code."
           onChange={(e) => {
             setPrompt(e.target.value)
-            localStorage.setItem(DRAFT_KEY, e.target.value)
+            if (!edit) localStorage.setItem(DRAFT_KEY, e.target.value)
           }}
         />
         <span className="meta">Kept in your private inbox</span>
@@ -120,9 +148,9 @@ export function NewPrompt({
         <label className="field">
           <span className="meta">Lisbon time</span>
           <input
-            value={runAt}
-            onChange={(e) => setRunAt(e.target.value)}
-            inputMode="numeric"
+            type="datetime-local"
+            value={runAt.replace(' ', 'T')}
+            onChange={(e) => setRunAt(e.target.value.replace('T', ' '))}
             aria-label="Run at"
           />
         </label>
@@ -166,6 +194,11 @@ export function NewPrompt({
             />
           )}
         </div>
+      )}
+      {mode === 'run' && (
+        <p className="meta">
+          An agent picks it up within the hour, once the project's current prompt is done.
+        </p>
       )}
       {preview && <p className="meta">{preview}</p>}
       {error && <p className="callout">{error}</p>}

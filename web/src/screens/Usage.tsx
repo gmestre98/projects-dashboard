@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { addDays, lisbonDay, weekStart } from '../../../shared/time.ts'
 import { byDay, formatTokens, projectTokens } from '../../../shared/usage.ts'
 import { Dot, Header, Label, Segmented } from '../components/ui.tsx'
+import { activity } from '../lib/model.ts'
 import { openLink } from '../lib/native.ts'
 import { useStore } from '../lib/storeContext.ts'
 
@@ -109,6 +110,22 @@ export function Usage({ now }: { now: Date }) {
                 />
               </div>
             )}
+          </div>
+        )
+      })}
+      <Label>Runs and shipped, last {span} days</Label>
+      {snap.projects.map((p, i) => {
+        const a = activity(snap.items, p.slug, from, today)
+        const t = activity(snap.items, p.slug, today, today)
+        return (
+          <div key={p.slug} className="budget-row row">
+            <Dot color={color(i)} />
+            <strong className="card-main">{p.name}</strong>
+            <span className="meta counts">
+              {a.runs} {a.runs === 1 ? 'run' : 'runs'} · {a.shipped} shipped
+              <br />
+              today {t.runs} · {t.shipped} shipped
+            </span>
           </div>
         )
       })}

@@ -1,4 +1,4 @@
-// Firebase Cloud Messaging from Node: service-account JWT → access token → topic message.
+// Firebase Cloud Messaging from Node: service-account JWT → access token → message per phone.
 
 import { createSign } from 'node:crypto'
 
@@ -34,21 +34,21 @@ async function accessToken(sa: ServiceAccount): Promise<string> {
   return ((await res.json()) as { access_token: string }).access_token
 }
 
-export type PushFn = (title: string, body: string, kind: string, link?: string) => Promise<void>
+export type PushFn = (title: string, body: string, kind: string, link?: string, issue?: number) => Promise<void>
 
 /** Returns a push function to the given phones, or a no-op when Firebase isn't configured yet. */
 export function makePush(rawServiceAccount: string | undefined, devices: string[]): PushFn {
   if (!rawServiceAccount || devices.length === 0) return async () => {}
   const json = rawServiceAccount.trim().startsWith('{') ? rawServiceAccount : Buffer.from(rawServiceAccount, 'base64').toString()
   const sa = JSON.parse(json) as ServiceAccount
-  return async (title: string, body: string, kind: string, link = '') => {
+  return async (title: string, body: string, kind: string, link = '', issue) => {
     const token = await accessToken(sa)
     for (const device of devices) {
       const res = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          message: { token: device, notification: { title, body }, data: { kind, link }, android: { priority: 'high' } },
+          message: { token: device, notification: { title, body }, data: { kind, link, issue: issue ? String(issue) : '' }, android: { priority: 'high' } },
         }),
       })
       if (!res.ok) console.error(`push failed: ${res.status}`)

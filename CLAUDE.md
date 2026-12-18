@@ -10,18 +10,19 @@ it is the only planning document.
 
 **Push to `main`.** No branches or PRs. `CI` runs on every push; when it passes,
 `Deploy app` publishes `web/` to GitHub Pages (https://gmestre98.github.io/projects-dashboard/).
-The Android app is a Capacitor shell that loads that URL, so the phone picks up every
-deploy on next open. Check the Pages deploy finished before reporting `shipped`.
+The Android app (Capacitor) carries its own copy of the screens: `Android app` builds a new
+APK for every change in `web/` or `shared/`, and the app offers the update when it opens.
+Check that the Pages deploy and the Android build both finished before reporting `shipped`.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `web/` | The app: React + TypeScript + Vite PWA, Android shell via Capacitor |
+| `web/` | The app: React + TypeScript + Vite PWA, Android app via Capacitor |
 | `shared/` | Logic used by both the app and the scheduler (issues, recurrence, usage, Lisbon time) |
-| `scheduler/` | Runs from the inbox repo every 30 min: due and recurring prompts, budgets, daily summary |
+| `scheduler/` | Runs from the inbox repo every 30 min: due and recurring prompts, dead runs, budgets, daily summary |
 | `agent-kit/` | Agent rules, hooks, guard and `report.py`, installed into every project with `install.py` |
-| `docs/` | `add-a-project.md` and the owner's one-time setup |
+| `docs/` | `add-a-project.md` and the saved prompts of the runner and reviewer tasks |
 
 The data lives in the private repo `gmestre98/projects-inbox` (issues + `config/*.json`).
 

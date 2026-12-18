@@ -12,6 +12,7 @@ export class MockInbox implements InboxApi {
   store = new Map<number, RawIssue>()
   notes = new Map<number, Comment[]>()
   files: Record<string, unknown> = {}
+  started: string[] = []
   private next = 1
 
   constructor(now = new Date(), seed = true) {
@@ -136,7 +137,7 @@ export class MockInbox implements InboxApi {
           null,
           'weekdays 08:00',
         ),
-        { nextRun: new Date(now.getTime() + 864e5).toISOString(), runs: 3 },
+        { nextRun: new Date(now.getTime() + 864e5).toISOString(), runs: 3, lastRun: 5 },
       ),
       ['kind:recurring', 'project:benfica'],
     )
@@ -207,6 +208,9 @@ export class MockInbox implements InboxApi {
   async writeJson(path: string, data: unknown) {
     this.files[path] = structuredClone(data)
     return undefined
+  }
+  async startWorkflow(file: string) {
+    this.started.push(file)
   }
   async deleteIssue(n: number) {
     this.store.delete(n)

@@ -14,6 +14,8 @@ export interface Marker {
   usage?: Usage | 'unknown'
   nextRun?: string // recurring templates: ISO instant
   runs?: number // recurring templates: how many runs were opened
+  lastRun?: number // recurring templates: the latest run's issue
+  decisions?: { day: string; text: string }[] // questions asked, by Lisbon day
   template?: number // a run opened from a recurring template
   [key: string]: unknown
 }
@@ -121,14 +123,27 @@ export function toItem(raw: RawIssue): Item {
 }
 
 /**
- * Waiting for its project to be free. The scheduler releases at most one queued prompt
- * per project every 30 minutes, and only when that project's previous prompt finished.
+ * Waiting for its project to be free. One prompt per project runs at a time: the next is
+ * released when the previous one finishes, or by the scheduler within 30 minutes.
  */
 export const QUEUED = 'status:queued'
 
 /** The label that starts the runner. (run:<slug> is the older per-project form.) */
 export const RUN_LABEL = 'run'
 export const isRunLabel = (l: string) => l === RUN_LABEL || l.startsWith('run:')
+
+/**
+ * A project is busy while a prompt of it is released, running or waiting on the owner.
+ * A session he drives himself only keeps it busy while it is working.
+ */
+export function busyProjects(items: Item[]): Set<string> {
+  const busy = new Set<string>()
+  for (const i of items) {
+    if (!i.open || !i.project) continue
+    if (i.running || i.status === 'working' || (i.kind === 'prompt' && i.status === 'needs-you')) busy.add(i.project)
+  }
+  return busy
+}
 
 /** Labels to set: every status:* and run label replaced by `next`. */
 export function withStatus(labels: string[], next: string | null): string[] {

@@ -120,38 +120,47 @@ export function ProjectScreen({
           {recurring.length === 0 && (
             <Empty>No recurring prompts. Use Repeat when you add a prompt.</Empty>
           )}
-          {recurring.map((r) => (
-            <article key={r.number} className="card row">
-              <span className="card-main">
-                <a href={`#/i/${r.number}`}>
-                  <strong>{r.title}</strong>
-                </a>
-                <span className="meta">
-                  {viewOf(r).label}
-                  {r.marker.nextRun && r.status !== 'paused'
-                    ? ` · next ${new Date(r.marker.nextRun).toLocaleString('en-GB', { timeZone: 'Europe/Lisbon', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
-                    : ''}
+          {recurring.map((r) => {
+            const last = snap.items.find((i) => i.number === r.marker.lastRun)
+            return (
+              <article key={r.number} className="card row">
+                <span className="card-main">
+                  <a href={`#/i/${r.number}`}>
+                    <strong>{r.title}</strong>
+                  </a>
+                  <span className="meta">
+                    {viewOf(r).label}
+                    {r.marker.nextRun && r.status !== 'paused'
+                      ? ` · next ${new Date(r.marker.nextRun).toLocaleString('en-GB', { timeZone: 'Europe/Lisbon', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
+                      : ''}
+                  </span>
+                  {last && (
+                    <a className="meta last-run" href={`#/i/${last.number}`}>
+                      <Dot tone={viewOf(last).tone} /> Last run: {viewOf(last).label} ·{' '}
+                      {ago(last.closedAt ?? last.updatedAt, now)}
+                    </a>
+                  )}
                 </span>
-              </span>
-              {r.status === 'paused' ? (
-                <button
-                  type="button"
-                  className="pill"
-                  onClick={() => doAct((api) => resume(api, r))}
-                >
-                  Resume
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="pill pill--quiet"
-                  onClick={() => doAct((api) => pause(api, r))}
-                >
-                  Pause
-                </button>
-              )}
-            </article>
-          ))}
+                {r.status === 'paused' ? (
+                  <button
+                    type="button"
+                    className="pill"
+                    onClick={() => doAct((api) => resume(api, r))}
+                  >
+                    Resume
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="pill pill--quiet"
+                    onClick={() => doAct((api) => pause(api, r))}
+                  >
+                    Pause
+                  </button>
+                )}
+              </article>
+            )
+          })}
         </>
       )}
 

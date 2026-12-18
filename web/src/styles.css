@@ -456,3 +456,65 @@ textarea {
 .field > .meta {
   flex-basis: 100%;
 }
+
+/* App feel: no tap flash or accidental text selection on controls, visible press */
+html {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+button,
+.card.row,
+.icon-btn,
+.back {
+  user-select: none;
+  touch-action: manipulation;
+}
+.pill:active,
+.btn-primary:active,
+.icon-btn:active,
+.fab:active,
+a.card:active {
+  opacity: 0.7;
+}
+
+.card--info {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+}
+.last-run {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--tap);
+}
+.counts {
+  text-align: right;
+}
+.switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--tap);
+}
+.switch input {
+  flex: none;
+  appearance: none;
+  width: 48px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0;
+  border: 2px solid var(--muted);
+  border-radius: var(--r-pill);
+  background: radial-gradient(circle at 12px 50%, var(--muted) 8px, transparent 9px);
+}
+.switch input:checked {
+  border-color: var(--accent);
+  background: radial-gradient(circle at 32px 50%, var(--accent-on) 8px, transparent 9px)
+    var(--accent);
+}
+.field--row {
+  flex-wrap: nowrap;
+}
+.field--row > .meta {
+  flex: none;
+}

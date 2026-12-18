@@ -60,12 +60,17 @@ class FakeGitHub:
         return [{"user": {"login": "x"}, "created_at": "t", "body": b} for b in self.comments_by.get(n, [])]
 
     def list_issues(self, labels, since=None, state="all"):
-        return [i for i in self.issues.values() if labels in [l["name"] for l in i["labels"]]]
+        return [
+            i
+            for i in self.issues.values()
+            if labels in [l["name"] for l in i["labels"]] and state in ("all", i["state"])
+        ]
 
     def file_json(self, path):
         return self.files.get(path)
 
     set_status = pd_common.GitHub.set_status
+    release_next = pd_common.GitHub.release_next
     update_marker = pd_common.GitHub.update_marker
 
     def labels(self, n):
@@ -112,7 +117,9 @@ class KitTest(unittest.TestCase):
             p.start()
         os.environ.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
         os.environ.pop("PD_SESSION_ID", None)
+        os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
         self.gh = FakeGitHub()
+        pd_common.mark_guard("s1")
         self.gh_patch = mock.patch.object(pd_common.GitHub, "from_env", return_value=self.gh)
         self.gh_patch.start()
         self.pushes = []
@@ -255,6 +262,87 @@ class KitTest(unittest.TestCase):
         self.assertIn("budget", out)
         self.gh.files["config/budgets.json"] = {"projects": {"benfica": {"weeklyTokens": 5000}}}
         self.assertEqual(self.claim(2)[0], 0)
+
+
+    def test_claim_refuses_without_the_guard(self):
+        self.run_hook("SessionStart", {})
+        (self.kit_dir / ".state" / "s1.guard").unlink()
+        self.gh.create_issue("p", "b", ["kind:prompt", "project:benfica", "run"])
+        code, out = self.claim(1)
+        self.assertEqual(code, 3)
+        self.assertIn("guard", out)
+        self.assertIn("run", self.gh.labels(1))
+
+    def test_claim_refuses_a_prompt_another_session_works_on(self):
+        self.run_hook("SessionStart", {})
+        body = pd_common.write_marker("b", {"session": "https://claude.ai/code/other"})
+        self.gh.create_issue("p", body, ["kind:prompt", "project:benfica", "status:working"])
+        self.assertEqual(self.claim(1)[0], 3)
+
+    def test_shipping_releases_the_next_queued_prompt(self):
+        self.run_hook("SessionStart", {})
+        base = ["kind:prompt", "project:benfica"]
+        self.gh.create_issue("a", "b", [*base, "run"])
+        self.gh.create_issue("b", "b", [*base, "status:queued"])
+        self.gh.create_issue("c", "b", [*base, "status:queued"])
+        self.claim(1)
+        with redirect_stdout(io.StringIO()):
+            report.main(["report.py", "shipped", "Done."])
+        self.run_hook("Stop", {})
+        self.assertIn("run", self.gh.labels(2))
+        self.assertIn("status:queued", self.gh.labels(3))
+        # A later reply in the finished session changes nothing.
+        self.run_hook("UserPromptSubmit", {"prompt": "thanks"})
+        self.run_hook("Stop", {})
+        self.assertEqual(self.gh.labels(1), sorted(base))
+
+    def test_waiting_for_review_stays_working(self):
+        self.run_hook("SessionStart", {})
+        self.gh.create_issue("a", "b", ["kind:prompt", "project:benfica", "run"])
+        self.claim(1)
+        with redirect_stdout(io.StringIO()):
+            report.main(["report.py", "waiting", "PR 7"])
+        self.run_hook("Stop", {})
+        self.assertIn("status:working", self.gh.labels(1))
+        self.assertEqual(self.pushes, [])
+
+    def test_decision_is_kept_for_the_summary(self):
+        self.run_hook("SessionStart", {})
+        self.gh.create_issue("a", "b", ["kind:prompt", "project:benfica", "run"])
+        self.claim(1)
+        with redirect_stdout(io.StringIO()):
+            report.main(["report.py", "decision", "One or two?\n\n1. One"])
+        self.run_hook("Stop", {})
+        kept = pd_common.read_marker(self.gh.issues[1]["body"])["decisions"]
+        self.assertEqual([d["text"] for d in kept], ["One or two?"])
+
+    def test_activate_points_the_parent_folder_at_this_kit(self):
+        self.run_hook("SessionStart", {})
+        kit_settings = {"hooks": json.loads((KIT / "settings.hooks.json").read_text())["hooks"]}
+        root = Path(self.tmp.name) / "root"
+        kit = root / "inbox" / ".claude" / "projects-dashboard"
+        kit.mkdir(parents=True)
+        (root / "inbox" / ".claude" / "settings.json").write_text(json.dumps(kit_settings))
+        (root / ".claude").mkdir()
+        (root / ".claude" / "settings.json").write_text(json.dumps({"model": "x"}))
+        os.environ["PD_SESSION_ID"] = "s1"
+        with mock.patch.object(pd_common, "KIT_DIR", kit), redirect_stdout(io.StringIO()):
+            self.assertEqual(report.main(["report.py", "activate"]), 0)
+            self.assertEqual(report.main(["report.py", "activate"]), 0)
+        written = json.loads((root / ".claude" / "settings.json").read_text())
+        self.assertEqual(written["model"], "x")
+        self.assertEqual(len(written["hooks"]["PreToolUse"]), 1)
+        command = written["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        self.assertEqual(command, f'python3 "{kit}/hooks/guard.py"')
+        pd_common.save_state("s1", {"session": "s1", "runner": True})
+        self.run_hook("Stop", {})  # claimed nothing: no stray session in the app
+        self.assertEqual(self.gh.issues, {})
+
+    def test_guard_leaves_proof_it_ran(self):
+        payload = {"session_id": "s9", "tool_name": "Bash", "tool_input": {"command": "ls"}}
+        with mock.patch.object(sys, "stdin", io.StringIO(json.dumps(payload))):
+            self.assertEqual(guard.main(), 0)
+        self.assertTrue(pd_common.guard_active("s9"))
 
 
 class GuardTest(unittest.TestCase):

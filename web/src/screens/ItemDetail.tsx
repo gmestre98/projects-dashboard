@@ -1,18 +1,26 @@
 import { useEffect, useState } from 'react'
+import type { Item } from '../../../shared/issues.ts'
 import { formatTokens, totalTokens, usageOf } from '../../../shared/usage.ts'
 import { Dot, Header, Label, Prose } from '../components/ui.tsx'
-import { approve, close, remove, run, schedule } from '../lib/api.ts'
+import { approve, close, remove, run } from '../lib/api.ts'
 import { ago, viewOf } from '../lib/model.ts'
 import { openLink } from '../lib/native.ts'
 import { useStore } from '../lib/storeContext.ts'
 
 type Note = { id: number; body: string; created_at: string }
 
-export function ItemDetail({ number, now }: { number: number; now: Date }) {
+export function ItemDetail({
+  number,
+  now,
+  onEdit,
+}: {
+  number: number
+  now: Date
+  onEdit: (item: Item) => void
+}) {
   const { snap, api, act } = useStore()
   const [notes, setNotes] = useState<Note[]>([])
   const [message, setMessage] = useState<string | null>(null)
-  const [runAt, setRunAt] = useState<string | null>(null)
   const item = snap?.items.find((i) => i.number === number)
 
   useEffect(() => {
@@ -37,6 +45,12 @@ export function ItemDetail({ number, now }: { number: number; now: Date }) {
   const v = viewOf(item)
   const session = typeof item.marker.session === 'string' ? item.marker.session : null
   const tokens = totalTokens(usageOf(item))
+  const editable =
+    item.open &&
+    !item.running &&
+    (item.kind === 'recurring' ||
+      (item.kind === 'prompt' &&
+        (!item.status || ['queued', 'scheduled', 'failed'].includes(item.status))))
   const back = item.project ? `#/p/${item.project}` : '#/'
   const doAct = async (fn: Parameters<typeof act>[0], after?: () => void) => {
     const err = await act(fn)
@@ -76,19 +90,15 @@ export function ItemDetail({ number, now }: { number: number; now: Date }) {
           item.kind === 'prompt' &&
           !item.running &&
           (!item.status || item.status === 'failed' || item.status === 'scheduled') && (
-            <>
-              <button type="button" className="pill" onClick={() => doAct((a) => run(a, item))}>
-                Run now
-              </button>
-              <button
-                type="button"
-                className="pill pill--quiet"
-                onClick={() => setRunAt(runAt === null ? (item.runAt ?? '') : null)}
-              >
-                Schedule
-              </button>
-            </>
+            <button type="button" className="pill" onClick={() => doAct((a) => run(a, item))}>
+              Run now
+            </button>
           )}
+        {editable && (
+          <button type="button" className="pill pill--quiet" onClick={() => onEdit(item)}>
+            Edit
+          </button>
+        )}
         {item.open && (
           <button
             type="button"
@@ -112,29 +122,6 @@ export function ItemDetail({ number, now }: { number: number; now: Date }) {
           Delete
         </button>
       </div>
-      {runAt !== null && (
-        <div className="field">
-          <input
-            value={runAt}
-            placeholder="2026-12-19 08:00"
-            onChange={(e) => setRunAt(e.target.value)}
-            aria-label="Run at, Lisbon time"
-          />
-          <button
-            type="button"
-            className="pill"
-            onClick={() =>
-              doAct(
-                (a) => schedule(a, item, runAt),
-                () => setRunAt(null),
-              )
-            }
-          >
-            Save time
-          </button>
-        </div>
-      )}
-
       {item.prompt && (
         <>
           <Label>{item.kind === 'summary' ? 'Summary' : 'Prompt'}</Label>

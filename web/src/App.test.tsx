@@ -26,7 +26,7 @@ describe('App', () => {
       screen.getByPlaceholderText(/What should the agent do/),
       'Add the rugby games',
     )
-    await userEvent.click(screen.getByRole('button', { name: 'Queue it' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Run it' }))
     await waitFor(() =>
       expect([...inbox.store.values()].some((i) => i.title === 'Add the rugby games')),
     )

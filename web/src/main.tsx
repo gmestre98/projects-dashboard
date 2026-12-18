@@ -8,15 +8,15 @@ import './styles.css'
 import { App } from './App.tsx'
 import { StoreProvider } from './lib/store.tsx'
 import { applyTheme, getTheme } from './lib/settings.ts'
+import { listenForPushTaps } from './lib/native.ts'
 import { registerSW } from 'virtual:pwa-register'
 import { Capacitor } from '@capacitor/core'
 
 applyTheme(getTheme())
+void listenForPushTaps()
 
-// Inside the Android app the page must come straight from the network: a page served
-// by a service worker doesn't get the app's native bridge (saved sign-in, push). The
-// app loads the latest version on every open anyway, so the worker is only for the
-// browser version, where it checks for updates whenever the page comes back.
+// The Android app carries its own screens, so the service worker (offline, updates) is
+// only for the browser version. Older app versions loaded this site and may still have one.
 const inAndroidApp = Capacitor.isNativePlatform() || /; wv\)/.test(navigator.userAgent)
 if (inAndroidApp) {
   void navigator.serviceWorker?.getRegistrations().then(async (regs) => {

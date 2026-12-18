@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Header, Label, Segmented } from '../components/ui.tsx'
-import { registerDevice, saveBudget } from '../lib/api.ts'
-import { enablePush, isNative } from '../lib/native.ts'
+import type { ProjectSettings } from '../../../shared/config.ts'
+import { registerDevice, saveBudget, testPush } from '../lib/api.ts'
+import { enablePush, isNative, openLink, pushOn, rememberPush } from '../lib/native.ts'
 import {
   applyTheme,
   getTheme,
@@ -12,6 +13,7 @@ import {
 } from '../lib/settings.ts'
 import { Capacitor } from '@capacitor/core'
 import { storageSince } from '../lib/settings.ts'
+import { canSignIn } from '../lib/githubAuth.ts'
 import { notes } from '../lib/diag.ts'
 import { useStore } from '../lib/storeContext.ts'
 import { SignIn } from './SignIn.tsx'
@@ -46,10 +48,16 @@ export function Settings() {
     const r = await enablePush()
     if ('reason' in r) return setPushStatus(r.reason)
     const err = await act((api) => registerDevice(api, r.token))
-    setPushStatus(err ?? 'Notifications are on for this phone.')
+    if (!err) rememberPush(r.token)
+    setPushStatus(err ?? 'Notifications are on for this phone. Send a test to check.')
   }
 
-  async function budget(slug: string, patch: { weeklyTokens?: number | null; paused?: boolean }) {
+  async function sendTest() {
+    const err = await act((api) => testPush(api))
+    setPushStatus(err ?? 'Test sent. It should arrive within a minute.')
+  }
+
+  async function budget(slug: string, patch: ProjectSettings) {
     const err = await act((api) => saveBudget(api, snap!, slug, patch))
     setMessage(err ?? 'Saved.')
   }
@@ -84,8 +92,8 @@ export function Settings() {
             }}
           />
           <div className="card">
-            <strong>Or use a personal access token</strong>
-            <p className="meta">Needed to read and write your private inbox.</p>
+            <strong>{canSignIn() ? 'Or use' : 'Use'} a personal access token</strong>
+            <p className="meta">For the browser version, where GitHub's sign-in isn't available.</p>
             <div className="field">
               <input
                 type="password"
@@ -112,9 +120,18 @@ export function Settings() {
             : 'Notifications arrive in the Android app.'}
         </p>
         {isNative() && (
-          <button type="button" className="pill" onClick={() => void turnOnPush()}>
-            Turn on for this phone
-          </button>
+          <div className="actions">
+            {!pushOn() && (
+              <button type="button" className="pill" onClick={() => void turnOnPush()}>
+                Turn on for this phone
+              </button>
+            )}
+            {pushOn() && (
+              <button type="button" className="pill" onClick={() => void sendTest()}>
+                Send a test
+              </button>
+            )}
+          </div>
         )}
         {pushStatus && <p className="meta">{pushStatus}</p>}
       </div>
@@ -126,24 +143,52 @@ export function Settings() {
           <div key={p.slug} className="card">
             <div className="row">
               <strong className="card-main">{p.name}</strong>
-              <button
-                type="button"
-                className={`pill ${b.paused ? '' : 'pill--quiet'}`}
-                onClick={() => void budget(p.slug, { paused: !b.paused })}
-              >
-                {b.paused ? 'Resume' : 'Pause'}
-              </button>
+              {!b.off && (
+                <button
+                  type="button"
+                  className={`pill ${b.paused ? '' : 'pill--quiet'}`}
+                  onClick={() => void budget(p.slug, { paused: !b.paused })}
+                >
+                  {b.paused ? 'Resume' : 'Pause'}
+                </button>
+              )}
             </div>
-            <BudgetInput
-              value={b.weeklyTokens ?? null}
-              onSave={(v) => void budget(p.slug, { weeklyTokens: v })}
+            {!b.off && (
+              <BudgetInput
+                value={b.weeklyTokens ?? null}
+                onSave={(v) => void budget(p.slug, { weeklyTokens: v })}
+              />
+            )}
+            <Switch
+              label="Show and run this project"
+              on={!b.off}
+              onChange={(on) => void budget(p.slug, { off: !on })}
             />
+            {!b.off && (
+              <Switch
+                label="Notifications"
+                on={b.notify !== false}
+                onChange={(on) => void budget(p.slug, { notify: on })}
+              />
+            )}
           </div>
         )
       })}
       <p className="meta">
         Only you set budgets. A spent budget blocks new runs; it never stops a running agent.
       </p>
+
+      <button
+        type="button"
+        className="link"
+        onClick={() =>
+          void openLink(
+            'https://github.com/gmestre98/projects-dashboard/blob/main/docs/add-a-project.md',
+          )
+        }
+      >
+        Add a project
+      </button>
 
       <Label>Theme</Label>
       <Segmented<Theme>
@@ -160,8 +205,10 @@ export function Settings() {
         ]}
       />
       <p className="meta">
-        Version {__APP_VERSION__} · {Capacitor.isNativePlatform() ? 'Android app' : 'browser'} ·
-        sign-in: {tokenSource} · storage since {storageSince()} · inbox:{' '}
+        Version {__APP_VERSION__}
+        {__APP_BUILD__ ? ` (build ${__APP_BUILD__})` : ''} ·{' '}
+        {Capacitor.isNativePlatform() ? 'Android app' : 'browser'} · sign-in: {tokenSource} ·
+        storage since {storageSince()} · inbox:{' '}
         {api ? (error ? `error: ${error}` : 'connected') : 'none'}
       </p>
       <details className="meta">
@@ -174,6 +221,28 @@ export function Settings() {
   )
 }
 
+function Switch({
+  label,
+  on,
+  onChange,
+}: {
+  label: string
+  on: boolean
+  onChange: (on: boolean) => void
+}) {
+  return (
+    <label className="switch">
+      <span>{label}</span>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={on}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+    </label>
+  )
+}
+
 function BudgetInput({
   value,
   onSave,
@@ -183,7 +252,7 @@ function BudgetInput({
 }) {
   const [text, setText] = useState(value ? String(value / 1000) : '')
   return (
-    <div className="field">
+    <div className="field field--row">
       <input
         inputMode="numeric"
         value={text}

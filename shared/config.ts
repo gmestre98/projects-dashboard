@@ -13,9 +13,17 @@ export interface ProjectsFile {
   projects: Project[]
 }
 
+/** Per project, set by the owner in Settings. `notify: false` mutes its pushes; `off` hides and stops it. */
+export interface ProjectSettings {
+  weeklyTokens?: number | null
+  paused?: boolean
+  notify?: boolean
+  off?: boolean
+}
+
 /** config/budgets.json — written only by the owner, from the app. */
 export interface BudgetsFile {
-  projects: Record<string, { weeklyTokens?: number | null; paused?: boolean; notify?: boolean }>
+  projects: Record<string, ProjectSettings>
 }
 
 export const DEFAULT_PROJECTS: ProjectsFile = {

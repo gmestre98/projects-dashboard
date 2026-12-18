@@ -38,7 +38,9 @@ export class GitHub {
       const text = await res.text().catch(() => '')
       throw new GitHubError(`${method} ${path}: ${res.status} ${text.slice(0, 200)}`, res.status)
     }
-    return (res.status === 204 ? undefined : await res.json()) as T
+    if (res.status === 204) return undefined as T
+    const text = await res.text()
+    return (text ? JSON.parse(text) : undefined) as T
   }
 
   /** All issues (not PRs) matching the query, following pagination up to `max`. */
@@ -91,6 +93,10 @@ export class GitHub {
     const bytes = new TextEncoder().encode(JSON.stringify(data, null, 2) + '\n')
     const content = btoa(String.fromCharCode(...bytes))
     return this.req('PUT', `/repos/${this.repo}/contents/${path}`, { message, content, sha })
+  }
+
+  startWorkflow(file: string) {
+    return this.req('POST', `/repos/${this.repo}/actions/workflows/${file}/dispatches`, { ref: 'main' })
   }
 
   /** Deletes an issue for good (GraphQL; needs admin rights on the repo). */

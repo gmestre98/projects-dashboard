@@ -4,17 +4,21 @@ import {
   DEFAULT_PROJECTS,
   INBOX_REPO,
   type BudgetsFile,
+  type ProjectSettings,
   type Project,
   type ProjectsFile,
 } from '../../../shared/config.ts'
 import { GitHub } from '../../../shared/github.ts'
 import {
   QUEUED,
+  RUN_LABEL,
+  busyProjects,
   promptBody,
   toItem,
   withStatus,
   writeMarker,
   type Item,
+  type Marker,
   type RawIssue,
 } from '../../../shared/issues.ts'
 import { nextRun } from '../../../shared/recurrence.ts'
@@ -29,6 +33,7 @@ export interface InboxApi {
   readJson: GitHub['readJson']
   writeJson: GitHub['writeJson']
   deleteIssue: GitHub['deleteIssue']
+  startWorkflow: GitHub['startWorkflow']
 }
 
 export interface Snapshot {
@@ -107,32 +112,77 @@ export function changedIssue(result: unknown): RawIssue | undefined {
 
 const labelNames = (raw: RawIssue) => raw.labels.map((l) => l.name)
 
+/**
+ * Run now: straight to the runner when the project is free, else queued behind the
+ * prompt it is busy with.
+ */
+async function runLabel(api: InboxApi, project: string | null): Promise<string> {
+  const [open, budgets] = await Promise.all([
+    api.issues({ state: 'open' }),
+    api.readJson<BudgetsFile>('config/budgets.json'),
+  ])
+  const items = open.map(toItem)
+  const s = budgets?.data.projects?.[project ?? '']
+  const waiting = items.some((i) => i.project === project && i.status === 'queued')
+  const free = !!project && !busyProjects(items).has(project) && !waiting && !s?.paused && !s?.off
+  return free ? RUN_LABEL : QUEUED
+}
+
+/** Labels and body of a prompt for what the owner chose in the sheet. */
+async function promptFields(api: InboxApi, p: NewPrompt, now: Date, marker?: Marker) {
+  const project = 'project:' + p.project
+  const body = (runAt?: string | null, repeat?: string | null) =>
+    promptBody(p.prompt, runAt, repeat)
+  const keep = (text: string) =>
+    marker && Object.keys(marker).length ? writeMarker(text, marker) : text
+  if (p.mode === 'repeat') {
+    if (!p.repeat) throw new Error('Choose when it repeats.')
+    const next = nextRun(p.repeat, now) // throws a readable error for a bad rule
+    return {
+      labels: ['kind:recurring', project],
+      body: writeMarker(body(null, p.repeat), {
+        runs: 0,
+        ...marker,
+        nextRun: next?.toISOString(),
+      }),
+    }
+  }
+  const labels = ['kind:prompt', project]
+  if (p.mode === 'run') labels.push(await runLabel(api, p.project))
+  if (p.mode === 'schedule') {
+    if (!p.runAt) throw new Error('Choose when it runs.')
+    labels.push('status:scheduled')
+  }
+  return { labels, body: keep(body(p.mode === 'schedule' ? p.runAt : null)) }
+}
+
+/** Saves an edited prompt: text, project, and when it runs. */
+export async function updatePrompt(
+  api: InboxApi,
+  item: Item,
+  p: NewPrompt,
+  now = new Date(),
+): Promise<RawIssue> {
+  const raw = await api.issue(item.number)
+  const current = toItem(raw)
+  if (raw.state !== 'open' || current.running || current.status === 'working')
+    throw new Error('An agent already started this prompt, so it can no longer be edited.')
+  const marker = { ...current.marker }
+  delete marker.nextRun
+  delete marker.heldFor
+  const f = await promptFields(api, p, now, marker)
+  if (current.status === 'paused' && p.mode === 'repeat') f.labels.push('status:paused')
+  if (current.status === 'queued' && p.mode === 'run') f.labels[2] = QUEUED
+  return api.updateIssue(item.number, { title: titleFrom(p.prompt), ...f })
+}
+
 export async function createPrompt(
   api: InboxApi,
   p: NewPrompt,
   now = new Date(),
 ): Promise<RawIssue> {
-  const base = ['project:' + p.project]
-  if (p.mode === 'repeat') {
-    if (!p.repeat) throw new Error('Choose when it repeats.')
-    const next = nextRun(p.repeat, now) // throws a readable error for a bad rule
-    return api.createIssue(
-      titleFrom(p.prompt),
-      writeMarker(promptBody(p.prompt, null, p.repeat), { nextRun: next?.toISOString(), runs: 0 }),
-      ['kind:recurring', ...base],
-    )
-  }
-  const labels = ['kind:prompt', ...base]
-  if (p.mode === 'run') labels.push(QUEUED)
-  if (p.mode === 'schedule') {
-    if (!p.runAt) throw new Error('Choose when it runs.')
-    labels.push('status:scheduled')
-  }
-  return api.createIssue(
-    titleFrom(p.prompt),
-    promptBody(p.prompt, p.mode === 'schedule' ? p.runAt : null),
-    labels,
-  )
+  const f = await promptFields(api, p, now)
+  return api.createIssue(titleFrom(p.prompt), f.body, f.labels)
 }
 
 async function relabel(api: InboxApi, n: number, next: string | null) {
@@ -140,19 +190,11 @@ async function relabel(api: InboxApi, n: number, next: string | null) {
   return api.updateIssue(n, { labels: withStatus(labelNames(raw), next) })
 }
 
-export const run = (api: InboxApi, item: Item) => relabel(api, item.number, QUEUED)
+export const run = async (api: InboxApi, item: Item) =>
+  relabel(api, item.number, await runLabel(api, item.project))
 export const approve = (api: InboxApi, item: Item) => relabel(api, item.number, null)
 export const pause = (api: InboxApi, item: Item) => relabel(api, item.number, 'status:paused')
 export const resume = (api: InboxApi, item: Item) => relabel(api, item.number, null)
-
-export async function schedule(api: InboxApi, item: Item, runAt: string) {
-  const raw = await api.issue(item.number)
-  const body = writeMarker(promptBody(item.prompt, runAt), item.marker)
-  return api.updateIssue(item.number, {
-    body,
-    labels: withStatus(labelNames(raw), 'status:scheduled'),
-  })
-}
 
 export const close = (api: InboxApi, item: Item) =>
   api.updateIssue(item.number, { state: 'closed', state_reason: 'not_planned' })
@@ -164,7 +206,7 @@ export async function saveBudget(
   api: InboxApi,
   snap: Snapshot,
   project: string,
-  patch: { weeklyTokens?: number | null; paused?: boolean },
+  patch: ProjectSettings,
 ) {
   const latest = await api.readJson<BudgetsFile>('config/budgets.json')
   const data: BudgetsFile = latest?.data ?? { projects: {} }
@@ -178,6 +220,9 @@ export async function saveBudget(
   )
   return data
 }
+
+/** Starts the inbox's Notify workflow by hand: it sends a test push to every phone. */
+export const testPush = (api: InboxApi) => api.startWorkflow('notify.yml')
 
 /** Remembers this phone in the inbox so the push workflows can reach it. */
 export async function registerDevice(api: InboxApi, token: string, now = new Date()) {

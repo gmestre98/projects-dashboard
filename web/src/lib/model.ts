@@ -120,6 +120,26 @@ export function ago(iso: string, now: Date): string {
   return `${Math.round(h / 24)} d ago`
 }
 
+/** The screen above this one, or null on Home. */
+export function parentOf(hash: string, project: string | null): string | null {
+  if (hash === '' || hash === '#/') return null
+  return hash.startsWith('#/i/') && project ? `#/p/${project}` : '#/'
+}
+
+/** Runs started and changes shipped in a project between two Lisbon days. */
+export function activity(items: Item[], project: string, from: string, to: string) {
+  const within = (ts: string | null | undefined) => {
+    if (!ts) return false
+    const day = lisbonDay(new Date(ts))
+    return day >= from && day <= to
+  }
+  const mine = items.filter((i) => i.project === project && isWork(i))
+  return {
+    runs: mine.filter((i) => within(i.marker.started)).length,
+    shipped: mine.filter((i) => i.closedAs === 'shipped' && within(i.closedAt)).length,
+  }
+}
+
 /** First line of a prompt, as an issue title. */
 export function titleFrom(prompt: string): string {
   const first = prompt.trim().split('\n')[0].replace(/\s+/g, ' ')

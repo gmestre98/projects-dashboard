@@ -1,20 +1,32 @@
 import { useState } from 'react'
+import type { Item } from '../../../shared/issues.ts'
 import { totalTokens, formatTokens, usageOf } from '../../../shared/usage.ts'
 import { lisbonDay } from '../../../shared/time.ts'
 import { BacklogCard } from '../components/BacklogCard.tsx'
 import { Dot, Empty, Header, Icon, Label } from '../components/ui.tsx'
 import { backlogOf, counts, countsLine, needsYou, topTone } from '../lib/model.ts'
-import { openLink } from '../lib/native.ts'
+import { isNative, openLink, pushOn } from '../lib/native.ts'
+import type { Update } from '../lib/update.ts'
 import { useStore } from '../lib/storeContext.ts'
 
-export function Home({ now, onNew }: { now: Date; onNew: () => void }) {
+export function Home({
+  now,
+  onNew,
+  update,
+}: {
+  now: Date
+  onNew: () => void
+  update?: Update | null
+}) {
   const { snap, refreshing, refresh, error } = useStore()
   const [message, setMessage] = useState<string | null>(null)
   if (!snap) return <Header title="Projects" sub={error ?? 'Loading…'} actions={<SettingsLink />} />
   const today = lisbonDay(now)
   const tokensToday = snap.items.reduce((n, i) => n + totalTokens(usageOf(i), today, today), 0)
-  const waiting = needsYou(snap.items)
-  const backlog = backlogOf(snap.items)
+  const projects = snap.projects.filter((p) => !snap.budgets.projects?.[p.slug]?.off)
+  const shown = (i: Item) => !snap.budgets.projects?.[i.project ?? '']?.off
+  const waiting = needsYou(snap.items).filter(shown)
+  const backlog = backlogOf(snap.items).filter(shown)
   const name = (slug: string | null) =>
     snap.projects.find((p) => p.slug === slug)?.name ?? slug ?? 'unknown'
 
@@ -22,7 +34,7 @@ export function Home({ now, onNew }: { now: Date; onNew: () => void }) {
     <>
       <Header
         title="Projects"
-        sub={`Today ${formatTokens(tokensToday)} tokens · ${snap.projects.length} projects`}
+        sub={`Today ${formatTokens(tokensToday)} tokens · ${projects.length} projects`}
         actions={
           <>
             <a className="icon-btn" href="#/usage" aria-label="Usage">
@@ -44,6 +56,29 @@ export function Home({ now, onNew }: { now: Date; onNew: () => void }) {
       {error && <p className="callout">Couldn't refresh: {error}</p>}
 
       {message && <p className="callout">{message}</p>}
+
+      {update && (
+        <article className="card row card--info">
+          <span className="card-main">
+            <strong>Update available</strong>
+            <span className="meta">
+              Build {update.build}. Download it, then open it to install.
+            </span>
+          </span>
+          <button type="button" className="pill" onClick={() => void openLink(update.url)}>
+            Download
+          </button>
+        </article>
+      )}
+      {isNative() && !pushOn() && (
+        <a className="card row card--info" href="#/settings">
+          <span className="card-main">
+            <strong>Turn on notifications</strong>
+            <span className="meta">Know when an agent needs you, fails or ships.</span>
+          </span>
+          <Icon name="chevron" />
+        </a>
+      )}
 
       <Label>Needs you · {waiting.length}</Label>
       {waiting.length === 0 && <Empty>Nothing is waiting on you.</Empty>}
@@ -68,7 +103,7 @@ export function Home({ now, onNew }: { now: Date; onNew: () => void }) {
       ))}
 
       <Label>Projects</Label>
-      {snap.projects.map((p) => {
+      {projects.map((p) => {
         const c = counts(snap.items, p.slug, now)
         return (
           <a key={p.slug} className="card row" href={`#/p/${p.slug}`}>

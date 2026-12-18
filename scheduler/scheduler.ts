@@ -5,12 +5,12 @@
 
 import { DEFAULT_PROJECTS, type BudgetsFile, type ProjectsFile } from '../shared/config.ts'
 import type { GitHub } from '../shared/github.ts'
-import { QUEUED, RUN_LABEL, promptBody, toItem, withStatus, writeMarker, type Item, type RawIssue } from '../shared/issues.ts'
+import { QUEUED, RUN_LABEL, busyProjects, promptBody, toItem, withStatus, writeMarker, type Item, type RawIssue } from '../shared/issues.ts'
 import { nextRun } from '../shared/recurrence.ts'
 import { lisbonDay, lisbonParts, parseLisbon, weekStart } from '../shared/time.ts'
 import { formatTokens, projectTokens, totalTokens, usageOf } from '../shared/usage.ts'
 
-export type Push = (title: string, body: string, kind: string) => Promise<void>
+export type Push = (title: string, body: string, kind: string, link?: string, issue?: number) => Promise<void>
 
 export interface Inbox {
   issues: GitHub['issues']
@@ -19,6 +19,9 @@ export interface Inbox {
   comment: GitHub['comment']
   readJson: GitHub['readJson']
 }
+
+/** A run that shows no sign of life for this long has died, or never started. */
+export const STALE_HOURS = 6
 
 export const SUMMARY_AT = { hour: 21, minute: 30 }
 
@@ -40,10 +43,37 @@ function labelsOf(ctx: Ctx, n: number): string[] {
 /** Why a project may not start new runs right now, or null. */
 export function blockReason(ctx: Pick<Ctx, 'budgets' | 'items' | 'now'>, project: string): string | null {
   const b = ctx.budgets.projects?.[project]
+  if (b?.off) return 'the project is turned off'
   if (b?.paused) return 'the project is paused'
   if (!b?.weeklyTokens) return null
   const used = projectTokens(ctx.items, project, weekStart(ctx.now))
   return used >= b.weeklyTokens ? `the weekly budget is spent (${formatTokens(used)} of ${formatTokens(b.weeklyTokens)})` : null
+}
+
+/**
+ * Marks an issue failed and tells the owner. The push is sent from here because GitHub
+ * starts no workflow (Notify) for a label set by another workflow.
+ */
+async function fail(ctx: Ctx, item: Item, why: string) {
+  await ctx.gh.comment(item.number, why)
+  const updated = await ctx.gh.updateIssue(item.number, { labels: withStatus(labelsOf(ctx, item.number), 'status:failed') })
+  ctx.raw.set(item.number, updated)
+  if (item.project && ctx.budgets.projects?.[item.project]?.notify === false) return
+  const link = typeof item.marker.session === 'string' ? item.marker.session : ''
+  await ctx.push(`${item.project ?? 'project'} · failed`, `Prompt #${item.number}`, 'failed', link, item.number)
+}
+
+/** Runs that died or were never picked up would otherwise block their project for good. */
+async function failStale(ctx: Ctx) {
+  for (const item of ctx.items) {
+    if (!item.open || !(item.running || item.status === 'working')) continue
+    if (ctx.now.getTime() - new Date(item.updatedAt).getTime() < STALE_HOURS * 36e5) continue
+    const why = item.running
+      ? `**Failed**\n\nNo agent picked this up in ${STALE_HOURS} hours. Check the runner task, then run it again.`
+      : `**Failed**\n\nThe session stopped reporting more than ${STALE_HOURS} hours ago. Open it to see where it got to, or run it again.`
+    await fail(ctx, item, why)
+    ctx.log(`stale #${item.number}`)
+  }
 }
 
 async function startScheduled(ctx: Ctx) {
@@ -51,8 +81,7 @@ async function startScheduled(ctx: Ctx) {
     if (!item.open || item.status !== 'scheduled' || !item.project || !item.runAt) continue
     const at = parseLisbon(item.runAt)
     if (!at) {
-      await ctx.gh.comment(item.number, `Couldn't read the run time "${item.runAt}". Use the format 2026-12-19 08:00.`)
-      await ctx.gh.updateIssue(item.number, { labels: withStatus(labelsOf(ctx, item.number), 'status:failed') })
+      await fail(ctx, item, `Couldn't read the run time "${item.runAt}". Use the format 2026-12-19 08:00.`)
       continue
     }
     if (at > ctx.now) continue
@@ -107,14 +136,6 @@ async function startRecurring(ctx: Ctx) {
   }
 }
 
-/** A project is busy while a prompt of it is released, running or waiting on the owner. */
-export function busyProjects(items: Item[]): Set<string> {
-  const busy = new Set<string>()
-  for (const i of items)
-    if (i.open && i.project && (i.running || i.status === 'working' || i.status === 'needs-you')) busy.add(i.project)
-  return busy
-}
-
 /** Releases the oldest queued prompt of every free project to the runner. */
 async function releaseQueued(ctx: Ctx) {
   const open = (await ctx.gh.issues({ state: 'open' })).map((r) => {
@@ -155,6 +176,7 @@ async function budgetAlerts(ctx: Ctx) {
       ['kind:alert', `project:${p.slug}`],
     )
     await ctx.gh.updateIssue(created.number, { state: 'closed', state_reason: 'completed' })
+    if (ctx.budgets.projects?.[p.slug]?.notify === false) continue
     await ctx.push(`${p.slug} · budget at 80%`, `${formatTokens(used)} of ${formatTokens(limit)} tokens this week`, 'budget')
   }
 }
@@ -167,13 +189,17 @@ export function summaryText(items: Item[], project: string, day: string): string
   const waiting = mine.filter((i) => i.open && i.status === 'needs-you')
   const proposed = mine.filter((i) => i.open && i.status === 'proposed')
   const tokens = mine.reduce((n, i) => n + totalTokens(usageOf(i), day, day), 0)
+  const decisions = mine.flatMap((i) =>
+    (i.marker.decisions ?? []).filter((d) => d.day === day).map((d) => `- ${d.text} (#${i.number})`),
+  )
   const list = (xs: Item[]) => xs.map((i) => `- ${i.title} (#${i.number})`).join('\n')
   const parts = [`**${shipped.length} shipped · ${waiting.length} waiting on you · ${failed.length} failed · ${formatTokens(tokens)} tokens**`]
   if (shipped.length) parts.push(`### Shipped\n\n${list(shipped)}`)
   if (waiting.length) parts.push(`### Waiting on you\n\n${list(waiting)}`)
+  if (decisions.length) parts.push(`### Decisions asked\n\n${decisions.join('\n')}`)
   if (failed.length) parts.push(`### Failed\n\n${list(failed)}`)
   if (proposed.length) parts.push(`### Proposals to approve\n\n${list(proposed)}`)
-  if (!shipped.length && !waiting.length && !failed.length && !proposed.length) parts.push('No agent activity today.')
+  if (!decisions.length && !shipped.length && !waiting.length && !failed.length && !proposed.length) parts.push('No agent activity today.')
   return parts.join('\n\n') + '\n\n' + writeMarker('', { day, tokens })
 }
 
@@ -182,6 +208,7 @@ async function dailySummaries(ctx: Ctx) {
   if (t.hour * 60 + t.minute < SUMMARY_AT.hour * 60 + SUMMARY_AT.minute) return
   const day = lisbonDay(ctx.now)
   for (const p of ctx.projects.projects) {
+    if (ctx.budgets.projects?.[p.slug]?.off) continue
     const title = `Summary · ${p.slug} · ${day}`
     if (ctx.items.some((i) => i.kind === 'summary' && i.title === title)) continue
     const created = await ctx.gh.createIssue(title, summaryText(ctx.items, p.slug, day), ['kind:summary', `project:${p.slug}`])
@@ -210,6 +237,7 @@ export async function runScheduler(gh: Inbox, now: Date, push: Push, log: (m: st
     budgets: budgets?.data ?? { projects: {} },
     projects: projects?.data ?? DEFAULT_PROJECTS,
   }
+  await failStale(ctx)
   await startScheduled(ctx)
   await startRecurring(ctx)
   await releaseQueued(ctx)

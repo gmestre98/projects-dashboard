@@ -1,4 +1,4 @@
-// Things that behave differently inside the Android app: opening links and push.
+// Things that behave differently inside the Android app: opening links, push, back.
 
 import { Capacitor } from '@capacitor/core'
 
@@ -14,21 +14,60 @@ export async function openLink(url: string) {
   }
 }
 
-/**
- * Asks for notification permission and returns this phone's push token, or a readable
- * reason why there is none. Tapping a push opens the link it carries (the agent's session).
- */
+/** Where a tapped push leads: the agent's session, or the prompt inside the app. */
+export function pushTarget(data: unknown): { link: string } | { hash: string } {
+  const d = (data ?? {}) as { link?: string; issue?: string }
+  if (d.link?.startsWith('https://claude.ai/')) return { link: d.link }
+  return { hash: /^\d+$/.test(d.issue ?? '') ? `#/i/${d.issue}` : '#/' }
+}
+
+const PUSH_KEY = 'pd.push'
+
+/** Notifications were turned on for this phone. */
+export const pushOn = () => localStorage.getItem(PUSH_KEY) !== null
+
+async function messaging() {
+  return (await import('@capacitor-firebase/messaging')).FirebaseMessaging
+}
+
+/** Runs at start, so a tap that opens the closed app is handled too. */
+export async function listenForPushTaps() {
+  if (!isNative()) return
+  const fm = await messaging()
+  await fm.addListener('notificationActionPerformed', (event) => {
+    const t = pushTarget(event.notification.data)
+    if ('link' in t) void openLink(t.link)
+    else location.hash = t.hash
+  })
+}
+
+/** Asks for notification permission and returns this phone's push token, or why there is none. */
 export async function enablePush(): Promise<{ token: string } | { reason: string }> {
   if (!isNative()) return { reason: 'Notifications work in the Android app.' }
-  const { FirebaseMessaging } = await import('@capacitor-firebase/messaging')
-  const perm = await FirebaseMessaging.requestPermissions()
+  const fm = await messaging()
+  const perm = await fm.requestPermissions()
   if (perm.receive !== 'granted')
     return { reason: 'Notifications are blocked in Android settings.' }
-  const { token } = await FirebaseMessaging.getToken()
-  await FirebaseMessaging.removeAllListeners()
-  await FirebaseMessaging.addListener('notificationActionPerformed', (event) => {
-    const link = (event.notification.data as { link?: string } | undefined)?.link
-    if (link) void openLink(link)
-  })
-  return { token }
+  return { token: (await fm.getToken()).token }
+}
+
+export const rememberPush = (token: string | null) =>
+  token ? localStorage.setItem(PUSH_KEY, token) : localStorage.removeItem(PUSH_KEY)
+
+/** Android replaces push tokens now and then: the new one, when it has to be registered. */
+export async function renewedPushToken(): Promise<string | null> {
+  if (!isNative() || !pushOn()) return null
+  const { token } = await (await messaging()).getToken()
+  return token !== localStorage.getItem(PUSH_KEY) ? token : null
+}
+
+/** Android's back button: `onBack` returns false when there is nowhere to go back to. */
+export function listenForBack(onBack: () => boolean): () => void {
+  if (!isNative()) return () => undefined
+  const handle = import('@capacitor/app').then(({ App }) =>
+    App.addListener('backButton', () => {
+      if (!onBack()) void App.exitApp()
+    }),
+  )
+  return () => void handle.then((h) => h.remove())
 }

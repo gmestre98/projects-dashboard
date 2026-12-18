@@ -165,3 +165,37 @@ test('a prompt waiting on the owner keeps its project busy', async () => {
   await runScheduler(gh, at('2026-12-18T12:00:00Z'), noPush)
   assert.deepEqual(gh.labels(next), ['kind:prompt', 'project:benfica', 'status:queued'])
 })
+
+test('a run without a sign of life fails, pushes, and frees its project', async () => {
+  const gh = new FakeInbox()
+  const dead = gh.add('Secret words', promptBody('a'), ['kind:prompt', 'project:benfica', 'status:working'])
+  const unclaimed = gh.add('Never ran', promptBody('b'), ['kind:prompt', 'project:khiimori', 'run'])
+  const next = gh.add('Next', promptBody('c'), ['kind:prompt', 'project:benfica', 'status:queued'])
+  const pushes: string[] = []
+  const push = async (title: string, body: string) => void pushes.push(`${title} ${body}`)
+  await runScheduler(gh, at('2026-12-18T15:59:00Z'), push)
+  assert.ok(gh.labels(dead).includes('status:working'))
+  await runScheduler(gh, at('2026-12-18T16:01:00Z'), push)
+  assert.ok(gh.labels(dead).includes('status:failed'))
+  assert.ok(gh.labels(unclaimed).includes('status:failed'))
+  assert.ok(gh.labels(next).includes('run'))
+  assert.deepEqual(pushes, ['benfica · failed Prompt #1', 'khiimori · failed Prompt #2'])
+})
+
+test("a session the owner drives doesn't hold the queue while it waits for him", async () => {
+  const gh = new FakeInbox()
+  gh.add('Session: mine', '', ['kind:session', 'project:benfica', 'status:needs-you'])
+  const next = gh.add('Next', promptBody('b'), ['kind:prompt', 'project:benfica', 'status:queued'])
+  await runScheduler(gh, at('2026-12-18T12:00:00Z'), noPush)
+  assert.ok(gh.labels(next).includes('run'))
+})
+
+test('the summary lists the decisions asked that day', async () => {
+  const gh = new FakeInbox()
+  const decisions = [{ day: '2026-12-18', text: 'One or two?' }, { day: '2026-12-17', text: 'Older' }]
+  gh.add('Q', writeMarker('', { decisions }), ['kind:prompt', 'project:benfica', 'status:working'], { updated_at: '2026-12-18T21:00:00Z' })
+  await runScheduler(gh, at('2026-12-18T21:31:00Z'), noPush)
+  const s = [...gh.store.values()].find((i) => i.title === 'Summary · benfica · 2026-12-18')!
+  assert.match(s.body!, /Decisions asked\n\n- One or two\? \(#1\)/)
+  assert.doesNotMatch(s.body!, /Older/)
+})

@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { changedIssue, load, createPrompt, run, approve, saveBudget } from './api.ts'
+import { changedIssue, load, createPrompt, run, approve, saveBudget, updatePrompt } from './api.ts'
 import { MockInbox } from './mock.ts'
-import { backlogOf, counts, countsLine, needsYou, sessionsOf, titleFrom, viewOf } from './model.ts'
+import {
+  activity,
+  backlogOf,
+  counts,
+  countsLine,
+  needsYou,
+  sessionsOf,
+  titleFrom,
+  viewOf,
+} from './model.ts'
 
 const now = new Date('2026-12-18T12:00:00Z')
 
@@ -83,7 +92,7 @@ describe('actions', () => {
     )
     const names = (i: { labels: { name: string }[] }) => i.labels.map((l) => l.name)
     expect(names(saved)).toEqual(['kind:prompt', 'project:benfica'])
-    expect(names(ran)).toEqual(['kind:prompt', 'project:benfica', 'status:queued'])
+    expect(names(ran)).toEqual(['kind:prompt', 'project:benfica', 'run']) // the project is free
     expect(names(later)).toEqual(['kind:prompt', 'project:benfica', 'status:scheduled'])
     expect(later.body).toContain('### Run at\n\n2026-12-19 08:00')
     expect(names(rec)).toEqual(['kind:recurring', 'project:benfica'])
@@ -108,5 +117,57 @@ describe('actions', () => {
     )
     const budgets = await saveBudget(inbox, snap, 'benfica', { paused: true })
     expect(budgets.projects.benfica).toEqual({ weeklyTokens: 500000, paused: true })
+  })
+})
+
+describe('running and editing', () => {
+  const names = (i: { labels: { name: string }[] }) => i.labels.map((l) => l.name)
+  const base = { project: 'benfica', prompt: 'P' }
+
+  it('starts at once only when the project is free', async () => {
+    const inbox = new MockInbox(now, false)
+    const first = await createPrompt(inbox, { ...base, mode: 'run' }, now)
+    const second = await createPrompt(inbox, { ...base, mode: 'run' }, now)
+    const other = await createPrompt(inbox, { ...base, project: 'khiimori', mode: 'run' }, now)
+    expect(names(first)).toContain('run')
+    expect(names(second)).toContain('status:queued')
+    expect(names(other)).toContain('run')
+    inbox.files['config/budgets.json'] = { projects: { 'workout-log': { paused: true } } }
+    const held = await createPrompt(inbox, { ...base, project: 'workout-log', mode: 'run' }, now)
+    expect(names(held)).toContain('status:queued')
+  })
+
+  it('edits a saved prompt and turns it into a recurring one', async () => {
+    const inbox = new MockInbox(now, false)
+    const raw = await createPrompt(inbox, { ...base, mode: 'save' }, now)
+    const item = (await load(inbox, now)).items[0]
+    const edited = await updatePrompt(
+      inbox,
+      item,
+      { ...base, prompt: 'Better words', mode: 'repeat', repeat: 'daily 08:00' },
+      now,
+    )
+    expect(edited.number).toBe(raw.number)
+    expect(names(edited)).toEqual(['kind:recurring', 'project:benfica'])
+    expect(edited.body).toContain('Better words')
+    expect(edited.body).toContain('"nextRun":"2026-12-19T08:00:00.000Z"')
+  })
+
+  it('refuses to edit a prompt an agent already started', async () => {
+    const inbox = new MockInbox(now, false)
+    const raw = await createPrompt(inbox, { ...base, mode: 'save' }, now)
+    const item = (await load(inbox, now)).items[0]
+    await inbox.updateIssue(raw.number, { labels: ['kind:prompt', 'status:working'] })
+    await expect(updatePrompt(inbox, item, { ...base, mode: 'save' }, now)).rejects.toThrow(
+      /started/,
+    )
+  })
+
+  it('counts runs and shipped changes', async () => {
+    const snap = await load(new MockInbox(now), now)
+    expect(activity(snap.items, 'khiimori', '2026-12-18', '2026-12-18')).toEqual({
+      runs: 0,
+      shipped: 1,
+    })
   })
 })
