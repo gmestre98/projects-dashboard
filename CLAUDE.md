@@ -29,7 +29,7 @@ The data lives in the private repo `gmestre98/projects-inbox` (issues + `config/
 
 ```bash
 cd web && npm run lint && npm run format:check && npm run test && npm run build
-node --test shared/shared.test.ts scheduler/scheduler.test.ts   # Node 24
+node --test shared/shared.test.ts scheduler/scheduler.test.ts scheduler/notify.test.ts   # Node 24
 python3 -m unittest discover -s agent-kit/tests
 ```
 

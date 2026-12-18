@@ -34,18 +34,20 @@ async function accessToken(sa: ServiceAccount): Promise<string> {
   return ((await res.json()) as { access_token: string }).access_token
 }
 
+export type PushFn = (title: string, body: string, kind: string, link?: string) => Promise<void>
+
 /** Returns a push function, or a no-op when Firebase isn't configured yet. */
-export function makePush(rawServiceAccount: string | undefined, topic: string | undefined) {
+export function makePush(rawServiceAccount: string | undefined, topic: string | undefined): PushFn {
   if (!rawServiceAccount || !topic) return async () => {}
   const json = rawServiceAccount.trim().startsWith('{') ? rawServiceAccount : Buffer.from(rawServiceAccount, 'base64').toString()
   const sa = JSON.parse(json) as ServiceAccount
-  return async (title: string, body: string, kind: string) => {
+  return async (title: string, body: string, kind: string, link = '') => {
     const token = await accessToken(sa)
     const res = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        message: { topic, notification: { title, body }, data: { kind, link: '' }, android: { priority: 'high' } },
+        message: { topic, notification: { title, body }, data: { kind, link }, android: { priority: 'high' } },
       }),
     })
     if (!res.ok) console.error(`push failed: ${res.status}`)
