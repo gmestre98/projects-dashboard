@@ -11,6 +11,7 @@ import {
   type Theme,
 } from '../lib/settings.ts'
 import { Capacitor } from '@capacitor/core'
+import { storageSince } from '../lib/settings.ts'
 import { useStore } from '../lib/storeContext.ts'
 import { SignIn } from './SignIn.tsx'
 
@@ -159,7 +160,8 @@ export function Settings() {
       />
       <p className="meta">
         Version {__APP_VERSION__} · {Capacitor.isNativePlatform() ? 'Android app' : 'browser'} ·
-        sign-in: {tokenSource} · inbox: {api ? (error ? `error: ${error}` : 'connected') : 'none'}
+        sign-in: {tokenSource} · storage since {storageSince()} · inbox:{' '}
+        {api ? (error ? `error: ${error}` : 'connected') : 'none'}
       </p>
     </>
   )

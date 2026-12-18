@@ -115,3 +115,28 @@ export async function waitForToken(
   }
   throw new Error(signal.aborted ? 'Sign-in cancelled.' : 'The code expired. Try again.')
 }
+
+// The sign-in in progress is kept in the app's storage: Android often closes the app
+// while GitHub is open in the browser, and the app must pick up the same code when it
+// comes back instead of losing the approval.
+const PENDING_KEY = 'pd.pendingSignIn'
+
+export function savePending(code: DeviceCode | null) {
+  try {
+    if (code) localStorage.setItem(PENDING_KEY, JSON.stringify(code))
+    else localStorage.removeItem(PENDING_KEY)
+  } catch {
+    // storage unavailable: the sign-in only survives while the app stays open
+  }
+}
+
+export function loadPending(now = Date.now()): DeviceCode | null {
+  try {
+    const code = JSON.parse(localStorage.getItem(PENDING_KEY) ?? 'null') as DeviceCode | null
+    if (code && code.expiresAt > now) return code
+  } catch {
+    // ignore a damaged entry
+  }
+  savePending(null)
+  return null
+}

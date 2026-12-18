@@ -79,3 +79,19 @@ export function applyTheme(theme: Theme) {
   if (theme === 'system') document.documentElement.removeAttribute('data-theme')
   else document.documentElement.setAttribute('data-theme', theme)
 }
+
+/** When this phone's app storage was first used: shows whether storage survives restarts. */
+export function storageSince(now = new Date()): string {
+  let since = local('pd.firstSeen')
+  if (!since) {
+    since = now.toISOString()
+    setLocal('pd.firstSeen', since)
+  }
+  return new Date(since).toLocaleString('en-GB', {
+    timeZone: 'Europe/Lisbon',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}

@@ -1,15 +1,51 @@
-import { useEffect, useRef, useState } from 'react'
-import { canSignIn, startSignIn, waitForToken, type DeviceCode } from '../lib/githubAuth.ts'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  canSignIn,
+  loadPending,
+  savePending,
+  startSignIn,
+  waitForToken,
+  type DeviceCode,
+} from '../lib/githubAuth.ts'
 import { openLink } from '../lib/native.ts'
 import { setToken } from '../lib/settings.ts'
 
 /** "Sign in with GitHub" card: shows the one-time code, then stores the token on approval. */
 export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) {
-  const [code, setCode] = useState<DeviceCode | null>(null)
+  const [code, setCode] = useState<DeviceCode | null>(() => (canSignIn() ? loadPending() : null))
   const [error, setError] = useState<string | null>(null)
   const abort = useRef<AbortController | null>(null)
 
-  useEffect(() => () => abort.current?.abort(), [])
+  const signedIn = useRef(onSignedIn)
+  useEffect(() => {
+    signedIn.current = onSignedIn
+  }, [onSignedIn])
+
+  const finish = useCallback(async (c: DeviceCode) => {
+    abort.current?.abort()
+    const ctrl = new AbortController()
+    abort.current = ctrl
+    setCode(c)
+    try {
+      const token = await waitForToken(c, ctrl.signal)
+      await setToken(token)
+      savePending(null)
+      setCode(null)
+      signedIn.current(token)
+    } catch (e) {
+      if (ctrl.signal.aborted) return
+      savePending(null)
+      setCode(null)
+      setError((e as Error).message)
+    }
+  }, [])
+
+  // Picks up a sign-in that was in progress when Android closed the app.
+  useEffect(() => {
+    const pending = loadPending()
+    if (pending && canSignIn()) void Promise.resolve(pending).then(finish)
+    return () => abort.current?.abort()
+  }, [finish])
 
   if (!canSignIn()) return null
 
@@ -17,14 +53,11 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) 
     setError(null)
     try {
       const c = await startSignIn()
+      savePending(c)
       setCode(c)
-      abort.current = new AbortController()
       await navigator.clipboard?.writeText(c.userCode).catch(() => undefined)
+      void finish(c)
       await openLink(c.verificationUri)
-      const token = await waitForToken(c, abort.current.signal)
-      await setToken(token)
-      setCode(null)
-      onSignedIn(token)
     } catch (e) {
       setCode(null)
       setError((e as Error).message)
