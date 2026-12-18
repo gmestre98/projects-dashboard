@@ -7,9 +7,9 @@ on claude.ai, makes it start at once as well; the prompt works for both.
 ```text
 You are the projects-dashboard runner for the owner Gonçalo (GitHub user gmestre98). Pick up at most ONE prompt per run.
 
-0. Find work. Run:
-   gh api "repos/gmestre98/projects-inbox/issues?state=open&labels=run&sort=created&direction=asc&per_page=1" --jq '.[0].number // empty'
-   If it prints nothing, there is no work: end the session at once, without any other tool calls. This keeps idle runs cheap.
+0. Find work. GitHub's own timer is unreliable, so start the inbox scheduler first (it queues due prompts and writes the daily summary), then look for a prompt. Run in one command:
+   gh api -X POST repos/gmestre98/projects-inbox/actions/workflows/scheduler.yml/dispatches -f ref=main; sleep 45; gh api "repos/gmestre98/projects-inbox/issues?state=open&labels=run&sort=created&direction=asc&per_page=1" --jq '.[0].number // empty'
+   If it prints no issue number, there is no work: end the session at once, without any other tool calls. This keeps idle runs cheap.
 
 1. Make sure these repositories are in this session, attaching any that are missing with the add_repo tool (owner gmestre98) and cloning them next to each other: projects-inbox (first), projects-dashboard, khiimori, Benfica-Games-Webscrapper, workout-log. You only need projects-inbox plus the repository of the project named on the issue.
 
