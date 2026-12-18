@@ -9,7 +9,7 @@ export interface Store {
   refresh: () => Promise<void>
   /** Runs an action against the inbox, then reloads. Returns an error message or null. */
   act: (fn: (api: InboxApi) => Promise<unknown>) => Promise<string | null>
-  reconnect: () => Promise<void>
+  reconnect: (token?: string | null) => Promise<void>
 }
 
 export const StoreContext = createContext<Store | null>(null)

@@ -4,7 +4,7 @@ import { openLink } from '../lib/native.ts'
 import { setToken } from '../lib/settings.ts'
 
 /** "Sign in with GitHub" card: shows the one-time code, then stores the token on approval. */
-export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
+export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) {
   const [code, setCode] = useState<DeviceCode | null>(null)
   const [error, setError] = useState<string | null>(null)
   const abort = useRef<AbortController | null>(null)
@@ -24,7 +24,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
       const token = await waitForToken(c, abort.current.signal)
       await setToken(token)
       setCode(null)
-      onSignedIn()
+      onSignedIn(token)
     } catch (e) {
       setCode(null)
       setError((e as Error).message)

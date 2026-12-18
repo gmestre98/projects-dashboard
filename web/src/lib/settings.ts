@@ -31,13 +31,19 @@ async function secure() {
   return mod.SecureStoragePlugin
 }
 
+/**
+ * Reads the saved GitHub token. In the app it lives in the Android Keystore; if the
+ * Keystore can't be used on this phone, it falls back to the app's private storage
+ * so the owner stays signed in either way.
+ */
 export async function getToken(): Promise<string | null> {
   const s = await secure()
   if (s) {
     try {
-      return (await s.get({ key: TOKEN_KEY })).value
+      const value = (await s.get({ key: TOKEN_KEY })).value
+      if (value) return value
     } catch {
-      return null
+      // not in the Keystore: try the fallback below
     }
   }
   return local(TOKEN_KEY)
@@ -45,10 +51,16 @@ export async function getToken(): Promise<string | null> {
 
 export async function setToken(token: string | null): Promise<void> {
   const s = await secure()
-  if (s) {
-    if (token) await s.set({ key: TOKEN_KEY, value: token })
-    else await s.remove({ key: TOKEN_KEY }).catch(() => undefined)
-    return
+  if (!s) return setLocal(TOKEN_KEY, token)
+  if (!token) {
+    await s.remove({ key: TOKEN_KEY }).catch(() => undefined)
+    return setLocal(TOKEN_KEY, null)
+  }
+  try {
+    await s.set({ key: TOKEN_KEY, value: token })
+    if ((await s.get({ key: TOKEN_KEY })).value === token) return setLocal(TOKEN_KEY, null)
+  } catch {
+    // Keystore unavailable: use the fallback
   }
   setLocal(TOKEN_KEY, token)
 }

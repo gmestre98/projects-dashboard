@@ -18,11 +18,14 @@ export function StoreProvider({ children, inbox }: { children: ReactNode; inbox?
   const [error, setError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
 
-  const reconnect = useCallback(async () => {
-    if (inbox || mockMode()) return
-    const token = await getToken()
-    setApi(token ? makeInbox(token) : null)
-  }, [inbox])
+  const reconnect = useCallback(
+    async (fresh?: string | null) => {
+      if (inbox || mockMode()) return
+      const token = fresh !== undefined ? fresh : await getToken()
+      setApi(token ? makeInbox(token) : null)
+    },
+    [inbox],
+  )
 
   const refresh = useCallback(async () => {
     if (!api) return

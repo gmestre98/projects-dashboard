@@ -22,14 +22,14 @@ export function Settings() {
     await setToken(token.trim() || null)
     setHasToken(!!token.trim())
     setTokenText('')
-    await reconnect()
+    await reconnect(token.trim() || null)
     if (token.trim()) location.hash = '#/'
   }
 
   async function signOut() {
     await setToken(null)
     setHasToken(false)
-    await reconnect()
+    await reconnect(null)
   }
 
   async function turnOnPush() {
@@ -68,9 +68,9 @@ export function Settings() {
       ) : (
         <>
           <SignIn
-            onSignedIn={() => {
+            onSignedIn={(t) => {
               setHasToken(true)
-              void reconnect().then(() => (location.hash = '#/'))
+              void reconnect(t).then(() => (location.hash = '#/'))
             }}
           />
           <div className="card">
