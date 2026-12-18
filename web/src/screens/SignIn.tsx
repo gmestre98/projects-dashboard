@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   canSignIn,
+  checkNow,
   loadPending,
   savePending,
   startSignIn,
@@ -77,6 +78,9 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) 
           <p className="big-number" aria-live="polite">
             {code.userCode}
           </p>
+          <button type="button" className="btn-primary" onClick={checkNow}>
+            I've approved it
+          </button>
           <button
             type="button"
             className="pill"

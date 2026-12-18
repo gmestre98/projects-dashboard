@@ -67,26 +67,51 @@ export async function startSignIn(
   }
 }
 
-/** Waits `ms`, or less if the app comes back to the foreground (e.g. from the browser). */
+const NUDGE = 'pd-signin-check'
+
+/** Makes a waiting sign-in check GitHub right away (the "I've approved it" button). */
+export const checkNow = () => window.dispatchEvent(new Event(NUDGE))
+
+const visible = () => document.visibilityState !== 'hidden'
+
+/**
+ * Waits `ms` while the app is on screen. While the app is in the background Android
+ * blocks its network, so the wait only ends once the app is back (or on a nudge).
+ */
 function pause(ms: number): Promise<void> {
   return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
     const done = () => {
       clearTimeout(timer)
-      document.removeEventListener('visibilitychange', onVisible)
+      document.removeEventListener('visibilitychange', onChange)
+      document.removeEventListener('resume', done)
+      window.removeEventListener('focus', done)
+      window.removeEventListener(NUDGE, done)
       resolve()
     }
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') done()
+    const onChange = () => {
+      clearTimeout(timer)
+      if (visible()) timer = setTimeout(done, 300)
     }
-    const timer = setTimeout(done, ms)
-    document.addEventListener('visibilitychange', onVisible)
+    if (visible()) timer = setTimeout(done, ms)
+    document.addEventListener('visibilitychange', onChange)
+    document.addEventListener('resume', done)
+    window.addEventListener('focus', done)
+    window.addEventListener(NUDGE, done)
   })
 }
 
+/** Fails a request that hangs, so a connection cut by Android can't stall the sign-in. */
+function withTimeout<T>(p: Promise<T>, ms = 10_000): Promise<T> {
+  return Promise.race([
+    p,
+    new Promise<T>((_, reject) => setTimeout(() => reject(new Error('timed out')), ms)),
+  ])
+}
+
 /**
- * Waits until the owner approves the code; resolves with the access token. Network
- * errors are retried: Android often cuts the app's connections while GitHub is open
- * in the browser, and the code stays valid until it expires.
+ * Waits until the owner approves the code; resolves with the access token. Checks only
+ * while the app is on screen, and retries quickly when a check can't reach GitHub.
  */
 export async function waitForToken(
   code: DeviceCode,
@@ -94,18 +119,23 @@ export async function waitForToken(
   wait: (ms: number) => Promise<void> = pause,
 ): Promise<string> {
   let interval = code.interval
+  let failed = false
   while (!signal.aborted && Date.now() < code.expiresAt) {
-    await wait(interval * 1000)
+    await wait(failed ? 2000 : interval * 1000)
     if (signal.aborted) break
     let r: { access_token?: string; error?: string }
     try {
-      r = await post('https://github.com/login/oauth/access_token', {
-        client_id: GITHUB_CLIENT_ID,
-        device_code: code.deviceCode,
-        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-      })
+      r = await withTimeout(
+        post('https://github.com/login/oauth/access_token', {
+          client_id: GITHUB_CLIENT_ID,
+          device_code: code.deviceCode,
+          grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+        }),
+      )
+      failed = false
     } catch (e) {
       note(`poll: ${(e as Error).message}`)
+      failed = true
       continue
     }
     note(`poll: ${r.access_token ? 'token received' : (r.error ?? 'no answer')}`)
