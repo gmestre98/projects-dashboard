@@ -51,3 +51,22 @@ describe('saved sign-in', () => {
     expect(await getToken()).toBeNull()
   })
 })
+
+describe('a Keystore that never answers', () => {
+  it('does not block reading or saving the sign-in', async () => {
+    const plugin = (await import('capacitor-secure-storage-plugin')).SecureStoragePlugin
+    const hang = () => new Promise<never>(() => undefined)
+    const set = vi.spyOn(plugin, 'set').mockImplementation(hang)
+    const get = vi.spyOn(plugin, 'get').mockImplementation(hang)
+    await setToken('tok')
+    expect(await getToken()).toBe('tok')
+    localStorage.clear()
+    vi.useFakeTimers()
+    const read = getToken()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(await read).toBeNull()
+    vi.useRealTimers()
+    set.mockRestore()
+    get.mockRestore()
+  })
+})

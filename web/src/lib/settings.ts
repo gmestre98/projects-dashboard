@@ -35,45 +35,57 @@ async function secure() {
 /** Where the sign-in was found on this open, for the diagnostics line in Settings. */
 export let tokenSource: 'keystore' | 'app storage' | 'none' = 'none'
 
+/** The Keystore plugin can hang on some phones: never wait on it for more than this. */
+const KEYSTORE_MS = 1500
+
+function timeout<T>(p: Promise<T>): Promise<T> {
+  return Promise.race([
+    p,
+    new Promise<T>((_, reject) => setTimeout(() => reject(new Error('no answer')), KEYSTORE_MS)),
+  ])
+}
+
 /**
- * Reads the saved GitHub token. In the app it is kept in the Android Keystore and in
- * the app's private storage, so the owner stays signed in even when the Keystore
- * can't be reached on an open.
+ * Reads the saved GitHub token: first from the app's private storage, which is instant,
+ * then from the Android Keystore copy. A Keystore that doesn't answer never blocks
+ * the app.
  */
 export async function getToken(): Promise<string | null> {
+  const saved = local(TOKEN_KEY)
+  if (saved) {
+    tokenSource = 'app storage'
+    return saved
+  }
   const s = await secure()
   if (s) {
     try {
-      const value = (await s.get({ key: TOKEN_KEY })).value
+      const value = (await timeout(s.get({ key: TOKEN_KEY }))).value
       if (value) {
         tokenSource = 'keystore'
+        setLocal(TOKEN_KEY, value)
         return value
       }
     } catch (e) {
       note(`keystore read: ${(e as Error).message}`)
     }
   }
-  const value = local(TOKEN_KEY)
-  tokenSource = value ? 'app storage' : 'none'
-  note(`sign-in found: ${tokenSource}`)
-  return value
+  tokenSource = 'none'
+  note('sign-in found: none')
+  return null
 }
 
+/** Saves the token in the app's storage at once, and in the Keystore in the background. */
 export async function setToken(token: string | null): Promise<void> {
   setLocal(TOKEN_KEY, token)
   tokenSource = token ? 'app storage' : 'none'
   note(token ? `sign-in saved (app storage ${local(TOKEN_KEY) ? 'ok' : 'FAILED'})` : 'signed out')
   const s = await secure()
   if (!s) return
-  try {
-    if (token) {
-      await s.set({ key: TOKEN_KEY, value: token })
-      tokenSource = 'keystore'
-      note('sign-in saved (keystore ok)')
-    } else await s.remove({ key: TOKEN_KEY })
-  } catch (e) {
-    note(`keystore write: ${(e as Error).message}`)
-  }
+  const write = token ? s.set({ key: TOKEN_KEY, value: token }) : s.remove({ key: TOKEN_KEY })
+  void timeout(write).then(
+    () => token && note('sign-in saved (keystore ok)'),
+    (e: Error) => note(`keystore write: ${e.message}`),
+  )
 }
 
 export function getTheme(): Theme {

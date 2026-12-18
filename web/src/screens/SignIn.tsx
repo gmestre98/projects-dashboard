@@ -30,8 +30,8 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) 
     setCode(c)
     try {
       const token = await waitForToken(c, ctrl.signal)
-      await setToken(token)
       savePending(null)
+      await setToken(token)
       setCode(null)
       signedIn.current(token)
     } catch (e) {
@@ -45,7 +45,8 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => void }) 
 
   // Picks up a sign-in that was in progress when Android closed the app.
   useEffect(() => {
-    const pending = loadPending()
+    // A code can be used once: drop it if the app already holds a sign-in.
+    const pending = localStorage.getItem('pd.token') ? (savePending(null), null) : loadPending()
     if (pending) note('resuming sign-in after the app restarted')
     if (pending && canSignIn()) void Promise.resolve(pending).then(finish)
     return () => abort.current?.abort()
