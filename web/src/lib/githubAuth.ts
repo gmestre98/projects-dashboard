@@ -45,24 +45,50 @@ export async function startSignIn(): Promise<DeviceCode> {
   }
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** Waits `ms`, or less if the app comes back to the foreground (e.g. from the browser). */
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+      resolve()
+    }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') done()
+    }
+    const timer = setTimeout(done, ms)
+    document.addEventListener('visibilitychange', onVisible)
+  })
+}
 
-/** Waits until the owner approves the code; resolves with the access token. */
-export async function waitForToken(code: DeviceCode, signal: AbortSignal): Promise<string> {
+/**
+ * Waits until the owner approves the code; resolves with the access token. Network
+ * errors are retried: Android often cuts the app's connections while GitHub is open
+ * in the browser, and the code stays valid until it expires.
+ */
+export async function waitForToken(
+  code: DeviceCode,
+  signal: AbortSignal,
+  wait: (ms: number) => Promise<void> = pause,
+): Promise<string> {
   let interval = code.interval
   while (!signal.aborted && Date.now() < code.expiresAt) {
-    await sleep(interval * 1000)
-    const r = await post<{ access_token?: string; error?: string }>(
-      'https://github.com/login/oauth/access_token',
-      {
+    await wait(interval * 1000)
+    if (signal.aborted) break
+    let r: { access_token?: string; error?: string }
+    try {
+      r = await post('https://github.com/login/oauth/access_token', {
         client_id: GITHUB_CLIENT_ID,
         device_code: code.deviceCode,
         grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-      },
-    )
+      })
+    } catch {
+      continue
+    }
     if (r.access_token) return r.access_token
     if (r.error === 'slow_down') interval += 5
     else if (r.error === 'access_denied') throw new Error('Sign-in was cancelled on GitHub.')
+    else if (r.error === 'expired_token') break
     else if (r.error && r.error !== 'authorization_pending')
       throw new Error(`GitHub sign-in failed: ${r.error}`)
   }
