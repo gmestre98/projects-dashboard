@@ -73,7 +73,7 @@ function writeCache(s: Snapshot) {
 }
 
 /** Open issues plus everything touched in the last 31 days (usage, history, summaries). */
-export async function load(api: InboxApi, now = new Date()): Promise<Snapshot> {
+export async function load(api: InboxApi, now = new Date(), changed?: RawIssue): Promise<Snapshot> {
   const since = new Date(now.getTime() - 31 * 864e5).toISOString()
   const [open, recent, projects, budgets] = await Promise.all([
     api.issues({ state: 'open' }),
@@ -83,6 +83,9 @@ export async function load(api: InboxApi, now = new Date()): Promise<Snapshot> {
   ])
   const byNumber = new Map<number, RawIssue>()
   for (const i of [...recent, ...open]) byNumber.set(i.number, i)
+  // GitHub's lists can lag behind a write: keep the issue just created or changed.
+  if (changed && (byNumber.get(changed.number)?.updated_at ?? '') < changed.updated_at)
+    byNumber.set(changed.number, changed)
   const snap: Snapshot = {
     items: [...byNumber.values()].map(toItem),
     projects: projects?.data.projects ?? DEFAULT_PROJECTS.projects,
@@ -92,6 +95,14 @@ export async function load(api: InboxApi, now = new Date()): Promise<Snapshot> {
   }
   writeCache(snap)
   return snap
+}
+
+/** The issue an action returned, when it returned one. */
+export function changedIssue(result: unknown): RawIssue | undefined {
+  const r = result as RawIssue | null | undefined
+  return r && typeof r === 'object' && typeof r.number === 'number' && Array.isArray(r.labels)
+    ? r
+    : undefined
 }
 
 const labelNames = (raw: RawIssue) => raw.labels.map((l) => l.name)

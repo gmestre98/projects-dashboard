@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { load, makeInbox, readCache, type InboxApi, type Snapshot } from './api.ts'
+import { changedIssue, load, makeInbox, readCache, type InboxApi, type Snapshot } from './api.ts'
+import type { RawIssue } from '../../../shared/issues.ts'
 import { MockInbox } from './mock.ts'
 import { note } from './diag.ts'
 import { getToken } from './settings.ts'
@@ -28,31 +29,34 @@ export function StoreProvider({ children, inbox }: { children: ReactNode; inbox?
     [inbox],
   )
 
-  const refresh = useCallback(async () => {
-    if (!api) return
-    setRefreshing(true)
-    try {
-      setSnap(await load(api))
-      setError(null)
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setRefreshing(false)
-    }
-  }, [api])
+  const reload = useCallback(
+    async (changed?: RawIssue) => {
+      if (!api) return
+      setRefreshing(true)
+      try {
+        setSnap(await load(api, new Date(), changed))
+        setError(null)
+      } catch (e) {
+        setError((e as Error).message)
+      } finally {
+        setRefreshing(false)
+      }
+    },
+    [api],
+  )
+  const refresh = useCallback(() => reload(), [reload])
 
   const act = useCallback(
     async (fn: (api: InboxApi) => Promise<unknown>) => {
       if (!api) return 'Add your GitHub token in Settings first.'
       try {
-        await fn(api)
-        await refresh()
+        await reload(changedIssue(await fn(api)))
         return null
       } catch (e) {
         return (e as Error).message
       }
     },
-    [api, refresh],
+    [api, reload],
   )
 
   useEffect(() => {

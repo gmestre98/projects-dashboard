@@ -37,31 +37,35 @@ export function viewOf(item: Item): View {
 
 export const isWork = (i: Item) => i.kind === 'prompt' || i.kind === 'session'
 
-/** Sessions tab: anything that ran or is running, plus scheduled prompts. */
+/** Written but not started: starting, queued, proposed, scheduled or just saved. */
+export const isWaiting = (i: Item) =>
+  i.kind === 'prompt' &&
+  i.open &&
+  (i.running || !i.status || ['queued', 'scheduled', 'proposed'].includes(i.status))
+
+/** Sessions tab: anything that ran or is running. */
 export function sessionsOf(items: Item[], project: string): Item[] {
   return items
-    .filter((i) => i.project === project && isWork(i))
+    .filter((i) => i.project === project && isWork(i) && !isWaiting(i))
     .filter((i) => !i.open || i.status || i.running)
-    .filter((i) => i.status !== 'proposed')
     .sort((a, b) => viewOf(a).rank - viewOf(b).rank || b.updatedAt.localeCompare(a.updatedAt))
 }
 
-/** Backlog: open prompts that never ran; agents' proposals first. */
-export function backlogOf(items: Item[], project: string): Item[] {
+/** Backlog: every prompt that has not started, the next to run first. All projects without `project`. */
+export function backlogOf(items: Item[], project?: string): Item[] {
   return items
-    .filter(
-      (i) =>
-        i.project === project &&
-        i.kind === 'prompt' &&
-        i.open &&
-        !i.running &&
-        (!i.status || i.status === 'proposed'),
-    )
-    .sort(
-      (a, b) =>
-        Number(b.status === 'proposed') - Number(a.status === 'proposed') ||
-        b.createdAt.localeCompare(a.createdAt),
-    )
+    .filter((i) => isWaiting(i) && (project === undefined || i.project === project))
+    .sort((a, b) => viewOf(a).rank - viewOf(b).rank || b.createdAt.localeCompare(a.createdAt))
+}
+
+/** What a waiting prompt is waiting for. */
+export function waitingLine(item: Item, now: Date): string {
+  const written = `written ${ago(item.createdAt, now)}`
+  if (item.running) return `Starting soon · ${written}`
+  if (item.status === 'queued') return `Queued, runs when the project is free · ${written}`
+  if (item.status === 'proposed') return 'Proposed by an agent'
+  if (item.status === 'scheduled') return viewOf(item).label
+  return `Saved, not queued · ${written}`
 }
 
 export const recurringOf = (items: Item[], project: string) =>
@@ -79,13 +83,11 @@ export function counts(items: Item[], project: string, now: Date) {
   return {
     needsYou: mine.filter((i) => i.open && (i.status === 'needs-you' || i.status === 'failed'))
       .length,
-    working: mine.filter((i) => i.open && (i.status === 'working' || i.running)).length,
+    working: mine.filter((i) => i.open && i.status === 'working').length,
     shippedToday: mine.filter(
       (i) => i.closedAs === 'shipped' && i.closedAt && lisbonDay(new Date(i.closedAt)) === today,
     ).length,
-    queued:
-      backlogOf(items, project).length +
-      mine.filter((i) => i.open && i.status === 'scheduled').length,
+    backlog: backlogOf(items, project).length,
   }
 }
 
@@ -94,7 +96,7 @@ export function countsLine(c: ReturnType<typeof counts>): string {
   if (c.needsYou) parts.push(`${c.needsYou} needs you`)
   if (c.working) parts.push(`${c.working} working`)
   if (c.shippedToday) parts.push(`${c.shippedToday} shipped today`)
-  if (c.queued) parts.push(`${c.queued} queued`)
+  if (c.backlog) parts.push(`${c.backlog} in backlog`)
   return parts.join(' · ') || 'Nothing running'
 }
 

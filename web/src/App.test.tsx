@@ -36,6 +36,8 @@ describe('App', () => {
       'project:khiimori',
       'status:queued',
     ])
+    expect(await screen.findByText('Add the rugby games')).toBeInTheDocument()
+    expect(screen.getByText(/khiimori · Queued, runs when the project is free/)).toBeInTheDocument()
   })
 
   it('asks for a token when there is none', () => {

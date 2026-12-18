@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import type { Item } from '../../../shared/issues.ts'
 import { lisbonDay, addDays } from '../../../shared/time.ts'
+import { BacklogCard } from '../components/BacklogCard.tsx'
 import { Dot, Empty, Header, Icon, Label, Prose, Segmented } from '../components/ui.tsx'
-import { approve, close, pause, resume, run } from '../lib/api.ts'
+import { pause, resume } from '../lib/api.ts'
 import { ago, backlogOf, recurringOf, sessionsOf, summaryFor, viewOf } from '../lib/model.ts'
 import { openLink } from '../lib/native.ts'
 import { useStore } from '../lib/storeContext.ts'
@@ -30,6 +31,11 @@ export function ProjectScreen({
   const day = addDays(lisbonDay(now), -dayOffset)
   const summary = summaryFor(snap.items, slug, day)
   const doAct = async (fn: Parameters<typeof act>[0]) => setMessage(await act(fn))
+
+  const finished = sessions.filter((s) => !s.open)
+  const backlogCards = backlog.map((b) => (
+    <BacklogCard key={b.number} item={b} now={now} onResult={setMessage} />
+  ))
 
   return (
     <>
@@ -83,25 +89,20 @@ export function ProjectScreen({
 
       {tab === 'sessions' && (
         <>
-          {sessions.length === 0 && <Empty>No sessions yet. Run a prompt from the backlog.</Empty>}
-          <ul className="list">
-            {sessions.map((s) => (
-              <SessionRow key={s.number} item={s} now={now} />
-            ))}
-          </ul>
+          {sessions.length === 0 && backlog.length === 0 && (
+            <Empty>No sessions yet. Add a prompt to start one.</Empty>
+          )}
+          <SessionList items={sessions.filter((s) => s.open)} now={now} />
           {backlog.length > 0 && (
             <>
               <Label>Backlog · {backlog.length}</Label>
-              {backlog.slice(0, 3).map((b) => (
-                <BacklogCard
-                  key={b.number}
-                  item={b}
-                  now={now}
-                  onRun={() => doAct((api) => run(api, b))}
-                  onApprove={() => doAct((api) => approve(api, b))}
-                  onReject={() => doAct((api) => close(api, b))}
-                />
-              ))}
+              {backlogCards}
+            </>
+          )}
+          {finished.length > 0 && (
+            <>
+              <Label>Finished</Label>
+              <SessionList items={finished} now={now} />
             </>
           )}
         </>
@@ -110,16 +111,7 @@ export function ProjectScreen({
       {tab === 'backlog' && (
         <>
           {backlog.length === 0 && <Empty>The backlog is empty.</Empty>}
-          {backlog.map((b) => (
-            <BacklogCard
-              key={b.number}
-              item={b}
-              now={now}
-              onRun={() => doAct((api) => run(api, b))}
-              onApprove={() => doAct((api) => approve(api, b))}
-              onReject={() => doAct((api) => close(api, b))}
-            />
-          ))}
+          {backlogCards}
         </>
       )}
 
@@ -170,6 +162,17 @@ export function ProjectScreen({
   )
 }
 
+function SessionList({ items, now }: { items: Item[]; now: Date }) {
+  if (items.length === 0) return null
+  return (
+    <ul className="list">
+      {items.map((s) => (
+        <SessionRow key={s.number} item={s} now={now} />
+      ))}
+    </ul>
+  )
+}
+
 function SessionRow({ item, now }: { item: Item; now: Date }) {
   const v = viewOf(item)
   const link = typeof item.marker.session === 'string' ? item.marker.session : null
@@ -193,45 +196,5 @@ function SessionRow({ item, now }: { item: Item; now: Date }) {
         </a>
       )}
     </li>
-  )
-}
-
-function BacklogCard({
-  item,
-  now,
-  onRun,
-  onApprove,
-  onReject,
-}: {
-  item: Item
-  now: Date
-  onRun: () => void
-  onApprove: () => void
-  onReject: () => void
-}) {
-  const proposed = item.status === 'proposed'
-  return (
-    <article className={`card row ${proposed ? 'card--proposed' : ''}`}>
-      <a className="card-main" href={`#/i/${item.number}`}>
-        <strong>{item.title}</strong>
-        <span className="meta">
-          {proposed ? 'Proposed by an agent' : `Saved ${ago(item.createdAt, now)}`}
-        </span>
-      </a>
-      {proposed ? (
-        <span className="pill-pair">
-          <button type="button" className="pill" onClick={onApprove}>
-            Approve
-          </button>
-          <button type="button" className="pill pill--quiet" onClick={onReject}>
-            Reject
-          </button>
-        </span>
-      ) : (
-        <button type="button" className="pill" onClick={onRun}>
-          Run
-        </button>
-      )}
-    </article>
   )
 }

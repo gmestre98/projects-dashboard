@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { load, createPrompt, run, approve, saveBudget } from './api.ts'
+import { changedIssue, load, createPrompt, run, approve, saveBudget } from './api.ts'
 import { MockInbox } from './mock.ts'
 import { backlogOf, counts, countsLine, needsYou, sessionsOf, titleFrom, viewOf } from './model.ts'
 
@@ -14,13 +14,33 @@ describe('model', () => {
     ])
     const sessions = sessionsOf(snap.items, 'khiimori')
     expect(viewOf(sessions[0]).label).toBe('Needs you')
-    expect(sessions.map((s) => s.title)).toContain('Budget rounding')
+    expect(sessions.map((s) => s.title)).not.toContain('Budget rounding') // not started yet
     const backlog = backlogOf(snap.items, 'khiimori')
-    expect(backlog[0].title).toBe('Dark map style') // proposals first
-    expect(backlog).toHaveLength(3)
+    expect(backlog.map((i) => i.title)).toEqual([
+      'Dark map style', // proposals before scheduled and saved
+      'Budget rounding',
+      'Cache map tiles per region',
+      'Add currency to day totals',
+    ])
     expect(countsLine(counts(snap.items, 'khiimori', now))).toBe(
-      '1 needs you · 1 working · 1 shipped today · 4 queued',
+      '1 needs you · 1 working · 1 shipped today · 4 in backlog',
     )
+  })
+
+  it('shows every written prompt as backlog until it starts', async () => {
+    const inbox = new MockInbox(now, false)
+    const base = ['kind:prompt', 'project:benfica']
+    inbox.add('Saved', 'x', base)
+    inbox.add('Queued', 'x', [...base, 'status:queued'])
+    inbox.add('Released', 'x', [...base, 'run'])
+    inbox.add('Running', 'x', [...base, 'status:working'])
+    const { items } = await load(inbox, now)
+    const titles = backlogOf(items, 'benfica').map((i) => i.title)
+    expect([...titles].sort()).toEqual(['Queued', 'Released', 'Saved'])
+    expect(titles[2]).toBe('Saved')
+    expect(backlogOf(items)).toHaveLength(3)
+    expect(sessionsOf(items, 'benfica').map((i) => i.title)).toEqual(['Running'])
+    expect(countsLine(counts(items, 'benfica', now))).toBe('1 working · 3 in backlog')
   })
 
   it('makes short titles from prompts', () => {
@@ -30,6 +50,15 @@ describe('model', () => {
 })
 
 describe('actions', () => {
+  it('keeps a prompt just written when the list does not have it yet', async () => {
+    const inbox = new MockInbox(now, false)
+    const created = await createPrompt(inbox, { project: 'benfica', prompt: 'New', mode: 'run' })
+    inbox.issues = async () => []
+    expect((await load(inbox, now)).items).toHaveLength(0)
+    const snap = await load(inbox, now, changedIssue(created))
+    expect(snap.items.map((i) => i.title)).toEqual(['New'])
+  })
+
   it('labels a new prompt by mode', async () => {
     const inbox = new MockInbox(now, false)
     const saved = await createPrompt(

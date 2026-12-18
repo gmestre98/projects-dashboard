@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { GitHub } from './github.ts'
 import { promptBody, readMarker, sections, toItem, withStatus, writeMarker, type RawIssue } from './issues.ts'
 import { describeRule, nextRun, parseRule } from './recurrence.ts'
 import { fromLisbon, lisbonDay, parseLisbon, weekStart } from './time.ts'
@@ -91,4 +92,14 @@ test('usage totals and cost estimate', () => {
   assert.equal(days.get('2026-12-14')?.byProject.benfica, 11500)
   assert.ok(Math.abs(costUSD('claude-opus-5-5', [1e6, 0, 0, 0]) - 5) < 1e-9)
   assert.ok(Math.abs(costUSD('mystery', [0, 1e6, 0, 0]) - 25) < 1e-9)
+})
+
+test('reads are revalidated, so a prompt just written is not hidden by the browser cache', async () => {
+  let init: RequestInit | undefined
+  const gh = new GitHub('t', 'o/r', async (_url, i) => {
+    init = i
+    return new Response('[]')
+  })
+  await gh.issues({ state: 'open' })
+  assert.equal(init?.cache, 'no-cache')
 })

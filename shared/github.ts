@@ -24,6 +24,8 @@ export class GitHub {
   async req<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
     const res = await this.fetcher(path.startsWith('http') ? path : `https://api.github.com${path}`, {
       method,
+      // GitHub lets browsers reuse a list for 60 s, which hid prompts just written.
+      cache: 'no-cache',
       headers: {
         Authorization: `Bearer ${this.token}`,
         Accept: 'application/vnd.github+json',

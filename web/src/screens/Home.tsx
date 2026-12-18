@@ -1,16 +1,20 @@
+import { useState } from 'react'
 import { totalTokens, formatTokens, usageOf } from '../../../shared/usage.ts'
 import { lisbonDay } from '../../../shared/time.ts'
+import { BacklogCard } from '../components/BacklogCard.tsx'
 import { Dot, Empty, Header, Icon, Label } from '../components/ui.tsx'
-import { counts, countsLine, needsYou, topTone } from '../lib/model.ts'
+import { backlogOf, counts, countsLine, needsYou, topTone } from '../lib/model.ts'
 import { openLink } from '../lib/native.ts'
 import { useStore } from '../lib/storeContext.ts'
 
 export function Home({ now, onNew }: { now: Date; onNew: () => void }) {
   const { snap, refreshing, refresh, error } = useStore()
+  const [message, setMessage] = useState<string | null>(null)
   if (!snap) return <Header title="Projects" sub={error ?? 'Loading…'} actions={<SettingsLink />} />
   const today = lisbonDay(now)
   const tokensToday = snap.items.reduce((n, i) => n + totalTokens(usageOf(i), today, today), 0)
   const waiting = needsYou(snap.items)
+  const backlog = backlogOf(snap.items)
   const name = (slug: string | null) =>
     snap.projects.find((p) => p.slug === slug)?.name ?? slug ?? 'unknown'
 
@@ -38,6 +42,8 @@ export function Home({ now, onNew }: { now: Date; onNew: () => void }) {
         }
       />
       {error && <p className="callout">Couldn't refresh: {error}</p>}
+
+      {message && <p className="callout">{message}</p>}
 
       <Label>Needs you · {waiting.length}</Label>
       {waiting.length === 0 && <Empty>Nothing is waiting on you.</Empty>}
@@ -75,6 +81,17 @@ export function Home({ now, onNew }: { now: Date; onNew: () => void }) {
           </a>
         )
       })}
+
+      {backlog.length > 0 && <Label>Backlog · {backlog.length}</Label>}
+      {backlog.map((i) => (
+        <BacklogCard
+          key={i.number}
+          item={i}
+          now={now}
+          project={name(i.project)}
+          onResult={setMessage}
+        />
+      ))}
 
       <button type="button" className="fab" onClick={onNew}>
         <Icon name="plus" /> New prompt
