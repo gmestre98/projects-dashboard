@@ -9,6 +9,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: false,
       manifest: {
         name: 'Projects',
         short_name: 'Projects',
@@ -21,7 +22,7 @@ export default defineConfig({
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
         ],
       },
-      workbox: { navigateFallback: 'index.html' },
+      workbox: { navigateFallback: 'index.html', clientsClaim: true, skipWaiting: true },
     }),
   ],
 })
