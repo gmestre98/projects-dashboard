@@ -39,7 +39,7 @@ export interface Item {
   kind: Kind
   project: string | null
   status: Status | null
-  running: boolean // has a run:* label, waiting for the runner
+  running: boolean // has the run label, waiting for the runner
   open: boolean
   closedAs: 'shipped' | 'dropped' | null
   prompt: string
@@ -106,7 +106,7 @@ export function toItem(raw: RawIssue): Item {
     kind,
     project: pick('project:'),
     status: pick('status:') as Status | null,
-    running: names.some((n) => n.startsWith('run:')),
+    running: names.some(isRunLabel),
     open: raw.state === 'open',
     closedAs,
     prompt: s.Prompt ?? (raw.body ?? '').replace(MARKER_RE, '').trim(),
@@ -120,8 +120,12 @@ export function toItem(raw: RawIssue): Item {
   }
 }
 
-/** Labels to set: every status:* and run:* label replaced by `next`. */
+/** The label that starts the runner. (run:<slug> is the older per-project form.) */
+export const RUN_LABEL = 'run'
+export const isRunLabel = (l: string) => l === RUN_LABEL || l.startsWith('run:')
+
+/** Labels to set: every status:* and run label replaced by `next`. */
 export function withStatus(labels: string[], next: string | null): string[] {
-  const keep = labels.filter((l) => !l.startsWith('status:') && !l.startsWith('run:'))
+  const keep = labels.filter((l) => !l.startsWith('status:') && !isRunLabel(l))
   return next ? [...keep, next] : keep
 }

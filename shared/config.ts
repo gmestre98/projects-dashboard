@@ -3,7 +3,7 @@
 export const INBOX_REPO = 'gmestre98/projects-inbox'
 
 export interface Project {
-  slug: string // used in labels: project:<slug>, run:<slug>
+  slug: string // used in the project:<slug> label
   repo: string // owner/name of the code repo
   name: string
 }

@@ -54,7 +54,7 @@ describe('actions', () => {
     )
     const names = (i: { labels: { name: string }[] }) => i.labels.map((l) => l.name)
     expect(names(saved)).toEqual(['kind:prompt', 'project:benfica'])
-    expect(names(ran)).toEqual(['kind:prompt', 'project:benfica', 'run:benfica'])
+    expect(names(ran)).toEqual(['kind:prompt', 'project:benfica', 'run'])
     expect(names(later)).toEqual(['kind:prompt', 'project:benfica', 'status:scheduled'])
     expect(later.body).toContain('### Run at\n\n2026-12-19 08:00')
     expect(names(rec)).toEqual(['kind:recurring', 'project:benfica'])
@@ -74,7 +74,7 @@ describe('actions', () => {
       'project:khiimori',
     ])
     await run(inbox, { ...proposal, status: null })
-    expect((await inbox.issue(proposal.number)).labels.map((l) => l.name)).toContain('run:khiimori')
+    expect((await inbox.issue(proposal.number)).labels.map((l) => l.name)).toContain('run')
     const budgets = await saveBudget(inbox, snap, 'benfica', { paused: true })
     expect(budgets.projects.benfica).toEqual({ weeklyTokens: 500000, paused: true })
   })

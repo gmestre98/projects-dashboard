@@ -175,7 +175,7 @@ class KitTest(unittest.TestCase):
         self.assertEqual(self.pushes, [])
 
     def test_claimed_run_ships_and_closes(self):
-        self.gh.create_issue("Add futsal", "### Prompt\nAdd futsal", ["kind:prompt", "project:benfica", "run:benfica"])
+        self.gh.create_issue("Add futsal", "### Prompt\nAdd futsal", ["kind:prompt", "project:benfica", "run"])
         self.run_hook("SessionStart", {})
         with redirect_stdout(io.StringIO()):
             self.assertEqual(report.main(["report.py", "claim", "1"]), 0)
@@ -230,6 +230,17 @@ class KitTest(unittest.TestCase):
         code, out = self.claim(3)
         self.assertEqual(code, 3)
         self.assertIn("paused", out)
+
+    def test_inbox_copy_claims_any_project_and_reports_it(self):
+        (self.kit_dir / "config.json").write_text(json.dumps({"project": "*"}))
+        self.run_hook("SessionStart", {})
+        self.gh.create_issue("w", "b", ["kind:prompt", "project:workout-log"])
+        self.assertEqual(self.claim(1)[0], 0)
+        with redirect_stdout(io.StringIO()):
+            report.main(["report.py", "decision", "Weekly or monthly?"])
+        self.run_hook("Stop", {})
+        self.assertIn("status:needs-you", self.gh.labels(1))
+        self.assertTrue(self.pushes[-1][0].startswith("workout-log"))
 
     def test_claim_refuses_when_weekly_budget_spent(self):
         self.run_hook("SessionStart", {})

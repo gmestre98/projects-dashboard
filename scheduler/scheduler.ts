@@ -4,7 +4,7 @@
 
 import { DEFAULT_PROJECTS, type BudgetsFile, type ProjectsFile } from '../shared/config.ts'
 import type { GitHub } from '../shared/github.ts'
-import { promptBody, toItem, withStatus, writeMarker, type Item, type RawIssue } from '../shared/issues.ts'
+import { RUN_LABEL, promptBody, toItem, withStatus, writeMarker, type Item, type RawIssue } from '../shared/issues.ts'
 import { nextRun } from '../shared/recurrence.ts'
 import { lisbonDay, lisbonParts, parseLisbon, weekStart } from '../shared/time.ts'
 import { formatTokens, projectTokens, totalTokens, usageOf } from '../shared/usage.ts'
@@ -64,7 +64,7 @@ async function startScheduled(ctx: Ctx) {
       }
       continue
     }
-    await ctx.gh.updateIssue(item.number, { labels: withStatus(labelsOf(ctx, item.number), `run:${item.project}`) })
+    await ctx.gh.updateIssue(item.number, { labels: withStatus(labelsOf(ctx, item.number), RUN_LABEL) })
     ctx.log(`started scheduled #${item.number}`)
   }
 }
@@ -97,7 +97,7 @@ async function startRecurring(ctx: Ctx) {
     const created = await ctx.gh.createIssue(
       `${t.title} · run ${runs}`,
       writeMarker(promptBody(t.prompt), { template: t.number }),
-      ['kind:prompt', `project:${t.project}`, `run:${t.project}`],
+      ['kind:prompt', `project:${t.project}`, RUN_LABEL],
     )
     await ctx.gh.updateIssue(t.number, {
       body: writeMarker(raw.body, { ...t.marker, nextRun: following, runs, lastRun: created.number }),

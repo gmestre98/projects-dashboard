@@ -68,7 +68,7 @@ const raw = (over: Partial<RawIssue>): RawIssue => ({
 })
 
 test('issues become items', () => {
-  const item = toItem(raw({ labels: [{ name: 'kind:prompt' }, { name: 'project:benfica' }, { name: 'run:benfica' }] }))
+  const item = toItem(raw({ labels: [{ name: 'kind:prompt' }, { name: 'project:benfica' }, { name: 'run' }] }))
   assert.equal(item.kind, 'prompt')
   assert.equal(item.project, 'benfica')
   assert.equal(item.running, true)

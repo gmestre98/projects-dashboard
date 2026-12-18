@@ -31,11 +31,7 @@ describe('App', () => {
       expect([...inbox.store.values()].some((i) => i.title === 'Add the rugby games')),
     )
     const created = [...inbox.store.values()].find((i) => i.title === 'Add the rugby games')!
-    expect(created.labels.map((l) => l.name)).toEqual([
-      'kind:prompt',
-      'project:khiimori',
-      'run:khiimori',
-    ])
+    expect(created.labels.map((l) => l.name)).toEqual(['kind:prompt', 'project:khiimori', 'run'])
   })
 
   it('asks for a token when there is none', () => {

@@ -9,6 +9,7 @@ import {
 } from '../../../shared/config.ts'
 import { GitHub } from '../../../shared/github.ts'
 import {
+  RUN_LABEL,
   promptBody,
   toItem,
   withStatus,
@@ -111,7 +112,7 @@ export async function createPrompt(
     )
   }
   const labels = ['kind:prompt', ...base]
-  if (p.mode === 'run') labels.push(`run:${p.project}`)
+  if (p.mode === 'run') labels.push(RUN_LABEL)
   if (p.mode === 'schedule') {
     if (!p.runAt) throw new Error('Choose when it runs.')
     labels.push('status:scheduled')
@@ -128,7 +129,7 @@ async function relabel(api: InboxApi, n: number, next: string | null) {
   return api.updateIssue(n, { labels: withStatus(labelNames(raw), next) })
 }
 
-export const run = (api: InboxApi, item: Item) => relabel(api, item.number, `run:${item.project}`)
+export const run = (api: InboxApi, item: Item) => relabel(api, item.number, RUN_LABEL)
 export const approve = (api: InboxApi, item: Item) => relabel(api, item.number, null)
 export const pause = (api: InboxApi, item: Item) => relabel(api, item.number, 'status:paused')
 export const resume = (api: InboxApi, item: Item) => relabel(api, item.number, null)

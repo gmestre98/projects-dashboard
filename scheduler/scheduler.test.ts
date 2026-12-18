@@ -62,7 +62,7 @@ test('a due scheduled prompt gets its run label; a future one waits', async () =
   const due = gh.add('Fix', promptBody('Fix it', '2026-12-18 08:00'), ['kind:prompt', 'project:benfica', 'status:scheduled'])
   const later = gh.add('Later', promptBody('Later', '2026-12-25 08:00'), ['kind:prompt', 'project:benfica', 'status:scheduled'])
   await runScheduler(gh, at('2026-12-18T12:00:00Z'), noPush)
-  assert.deepEqual(gh.labels(due), ['kind:prompt', 'project:benfica', 'run:benfica'])
+  assert.deepEqual(gh.labels(due), ['kind:prompt', 'project:benfica', 'run'])
   assert.deepEqual(gh.labels(later), ['kind:prompt', 'project:benfica', 'status:scheduled'])
 })
 
@@ -87,7 +87,7 @@ test('a recurring template opens one run when due and schedules the next', async
   await runScheduler(gh, at('2026-12-18T08:05:00Z'), noPush)
   const run = [...gh.store.values()].find((i) => i.title === 'Check fixtures · run 1')!
   assert.ok(run)
-  assert.deepEqual(gh.labels(run.number), ['kind:prompt', 'project:benfica', 'run:benfica'])
+  assert.deepEqual(gh.labels(run.number), ['kind:prompt', 'project:benfica', 'run'])
   assert.equal(readMarker(run.body).template, t)
   const m = readMarker(gh.store.get(t)!.body)
   assert.equal(m.nextRun, '2026-12-21T08:00:00.000Z')
