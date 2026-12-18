@@ -1,0 +1,62 @@
+name: Android app
+
+# Builds the Android shell and publishes it as the "android-latest" release.
+# The shell loads the live web app, so this only needs to run when the shell itself
+# (Capacitor config, native plugins, android/) changes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/android/**'
+      - 'web/capacitor.config.ts'
+      - 'web/package.json'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci && npm run build && npx cap sync android
+      # Firebase config for push. Not a secret (it ships inside every APK), kept as a
+      # repository variable so the repo works before Firebase exists.
+      - name: Firebase config
+        env:
+          GOOGLE_SERVICES_JSON: ${{ vars.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          else
+            echo "No GOOGLE_SERVICES_JSON variable: building without push notifications."
+          fi
+      - run: ./gradlew assembleDebug --no-daemon
+        working-directory: web/android
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk projects.apk
+          gh release view android-latest >/dev/null 2>&1 || \
+            gh release create android-latest --title "Android app" \
+              --notes "Install projects.apk on the phone. Updates of the web app arrive without reinstalling."
+          gh release upload android-latest projects.apk --clobber
