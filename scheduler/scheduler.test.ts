@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { RawIssue } from '../shared/issues.ts'
+import { promptBody, readMarker, writeMarker } from '../shared/issues.ts'
+import { runScheduler, type Inbox } from './scheduler.ts'
+
+class FakeInbox implements Inbox {
+  store = new Map<number, RawIssue>()
+  files: Record<string, unknown> = {}
+  commentsBy = new Map<number, string[]>()
+  next = 1
+
+  add(title: string, body: string, labels: string[], over: Partial<RawIssue> = {}) {
+    const n = this.next++
+    this.store.set(n, {
+      number: n,
+      title,
+      body,
+      state: 'open',
+      labels: labels.map((name) => ({ name })),
+      created_at: '2026-12-15T10:00:00Z',
+      updated_at: '2026-12-18T10:00:00Z',
+      closed_at: null,
+      html_url: `u/${n}`,
+      ...over,
+    })
+    return n
+  }
+  labels(n: number) {
+    return this.store.get(n)!.labels.map((l) => l.name).sort()
+  }
+  async issues(q: Record<string, string>) {
+    return [...this.store.values()].filter((i) => q.state !== 'open' || i.state === 'open')
+  }
+  async createIssue(title: string, body: string, labels: string[]) {
+    return this.store.get(this.add(title, body, labels))!
+  }
+  async updateIssue(n: number, f: Record<string, unknown>) {
+    const i = this.store.get(n)!
+    if (f.labels) i.labels = (f.labels as string[]).map((name) => ({ name }))
+    if (typeof f.body === 'string') i.body = f.body
+    if (f.state) {
+      i.state = f.state as 'open' | 'closed'
+      i.state_reason = f.state_reason as string
+      i.closed_at = '2026-12-18T21:40:00Z'
+    }
+    return i
+  }
+  async comment(n: number, body: string) {
+    this.commentsBy.set(n, [...(this.commentsBy.get(n) ?? []), body])
+  }
+  async readJson<T>(path: string) {
+    return path in this.files ? { data: this.files[path] as T, sha: 's' } : null
+  }
+}
+
+const noPush = async () => {}
+const at = (s: string) => new Date(s)
+
+test('a due scheduled prompt gets its run label; a future one waits', async () => {
+  const gh = new FakeInbox()
+  const due = gh.add('Fix', promptBody('Fix it', '2026-12-18 08:00'), ['kind:prompt', 'project:benfica', 'status:scheduled'])
+  const later = gh.add('Later', promptBody('Later', '2026-12-25 08:00'), ['kind:prompt', 'project:benfica', 'status:scheduled'])
+  await runScheduler(gh, at('2026-12-18T12:00:00Z'), noPush)
+  assert.deepEqual(gh.labels(due), ['kind:prompt', 'project:benfica', 'run:benfica'])
+  assert.deepEqual(gh.labels(later), ['kind:prompt', 'project:benfica', 'status:scheduled'])
+})
+
+test('paused and over-budget projects are held back, once', async () => {
+  const gh = new FakeInbox()
+  gh.files['config/budgets.json'] = { projects: { benfica: { weeklyTokens: 1000 } } }
+  gh.add('used', writeMarker('', { usage: { '2026-12-15': { m: [900, 200, 0, 0] } } }), ['kind:session', 'project:benfica'])
+  const due = gh.add('Fix', promptBody('Fix', '2026-12-18 08:00'), ['kind:prompt', 'project:benfica', 'status:scheduled'])
+  await runScheduler(gh, at('2026-12-18T12:00:00Z'), noPush)
+  await runScheduler(gh, at('2026-12-18T12:15:00Z'), noPush)
+  assert.ok(gh.labels(due).includes('status:scheduled'))
+  assert.equal(gh.commentsBy.get(due)?.length, 1)
+  assert.match(gh.commentsBy.get(due)![0], /weekly budget is spent/)
+})
+
+test('a recurring template opens one run when due and schedules the next', async () => {
+  const gh = new FakeInbox()
+  const t = gh.add('Check fixtures', writeMarker(promptBody('Check', null, 'weekdays 08:00'), { nextRun: '2026-12-18T08:00:00.000Z' }), [
+    'kind:recurring',
+    'project:benfica',
+  ])
+  await runScheduler(gh, at('2026-12-18T08:05:00Z'), noPush)
+  const run = [...gh.store.values()].find((i) => i.title === 'Check fixtures · run 1')!
+  assert.ok(run)
+  assert.deepEqual(gh.labels(run.number), ['kind:prompt', 'project:benfica', 'run:benfica'])
+  assert.equal(readMarker(run.body).template, t)
+  const m = readMarker(gh.store.get(t)!.body)
+  assert.equal(m.nextRun, '2026-12-21T08:00:00.000Z')
+  assert.equal(m.runs, 1)
+  // Not due again yet:
+  await runScheduler(gh, at('2026-12-18T08:20:00Z'), noPush)
+  assert.equal([...gh.store.values()].filter((i) => i.title.includes('· run')).length, 1)
+})
+
+test('a recurring run is skipped while the previous run is still open', async () => {
+  const gh = new FakeInbox()
+  const prev = gh.add('Check · run 1', 'b', ['kind:prompt', 'project:benfica', 'status:working'])
+  const t = gh.add('Check', writeMarker(promptBody('Check', null, 'daily 08:00'), { nextRun: '2026-12-18T08:00:00.000Z', runs: 1, lastRun: prev }), [
+    'kind:recurring',
+    'project:benfica',
+  ])
+  await runScheduler(gh, at('2026-12-18T08:05:00Z'), noPush)
+  assert.match(gh.commentsBy.get(t)![0], /still open/)
+  assert.equal(readMarker(gh.store.get(t)!.body).nextRun, '2026-12-19T08:00:00.000Z')
+})
+
+test('80% budget alert pushes once a week', async () => {
+  const gh = new FakeInbox()
+  gh.files['config/budgets.json'] = { projects: { khiimori: { weeklyTokens: 1000 } } }
+  gh.add('s', writeMarker('', { usage: { '2026-12-16': { m: [850, 0, 0, 0] } } }), ['kind:session', 'project:khiimori'])
+  const pushes: string[] = []
+  const push = async (title: string) => void pushes.push(title)
+  await runScheduler(gh, at('2026-12-18T12:00:00Z'), push)
+  await runScheduler(gh, at('2026-12-18T12:15:00Z'), push)
+  assert.deepEqual(pushes, ['khiimori · budget at 80%'])
+})
+
+test('daily summary at 21:30 Lisbon, once per project per day', async () => {
+  const gh = new FakeInbox()
+  gh.add('Futsal times', 'b', ['kind:prompt', 'project:benfica'], {
+    state: 'closed',
+    state_reason: 'completed',
+    closed_at: '2026-12-18T15:00:00Z',
+  })
+  gh.add('Which calendar?', 'b', ['kind:prompt', 'project:benfica', 'status:needs-you'])
+  await runScheduler(gh, at('2026-12-18T21:00:00Z'), noPush)
+  assert.equal([...gh.store.values()].filter((i) => i.title.startsWith('Summary')).length, 0)
+  await runScheduler(gh, at('2026-12-18T21:31:00Z'), noPush)
+  await runScheduler(gh, at('2026-12-18T21:46:00Z'), noPush)
+  const summaries = [...gh.store.values()].filter((i) => i.title.startsWith('Summary'))
+  assert.equal(summaries.length, 4) // one per configured project
+  const benfica = summaries.find((s) => s.title === 'Summary · benfica · 2026-12-18')!
+  assert.match(benfica.body!, /1 shipped · 1 waiting on you/)
+  assert.match(benfica.body!, /Futsal times/)
+  assert.equal(benfica.state, 'closed')
+})

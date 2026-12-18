@@ -1,0 +1,12 @@
+node_modules/
+dist/
+__pycache__/
+*.tsbuildinfo
+.env.local
+android/app/build/
+android/.gradle/
+android/build/
+android/local.properties
+
+# projects-dashboard hook state (per machine)
+.claude/projects-dashboard/.state/

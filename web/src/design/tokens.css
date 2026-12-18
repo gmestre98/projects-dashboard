@@ -1,0 +1,151 @@
+/*
+ * Design tokens — Khiimori's "field guide" identity, trimmed to what the dashboard uses.
+ * Components reference var(--token), never hex values. Every text/background pair
+ * meets WCAG AA (4.5:1) in both themes. Colour carries meaning only: session status
+ * and, in charts, which project. See TOKENS.md.
+ */
+
+:root {
+  --ink: #16202a;
+  --ink-2: #2c3742;
+  --muted: #5b6670;
+  --faint: #8a949c; /* decorative only, never text */
+
+  --bg: #eef0ec;
+  --surface: #f8f9f6;
+  --surface-2: #e6e9e5;
+  --surface-3: #dfe3e0;
+
+  --line: #cdd3d0;
+  --line-2: #dce1de;
+
+  --accent: #2a3a8f;
+  --accent-tint: #dfe3f3;
+  --accent-on: #f8f9f6;
+
+  --ok: #1e7a55;
+  --ok-tint: #dcefe5;
+  --warn: #9a3b1a;
+  --warn-tint: #f4e2d8;
+
+  --fill-strong: #16202a;
+  --on-fill: #eef0ec;
+  --scrim: rgba(22, 32, 42, 0.45);
+
+  /* Status (meaning) */
+  --status-needs-you: var(--warn);
+  --status-working: var(--accent);
+  --status-shipped: var(--ok);
+  --status-quiet: var(--muted);
+
+  /* Projects in charts: one stable slot each */
+  --project-1: #2a3a8f;
+  --project-2: #b4542e;
+  --project-3: #1e7a55;
+  --project-4: #7a4a8c;
+  --project-5: #2f6e8f;
+  --project-6: #8f2f5a;
+
+  --font-display: 'Newsreader Variable', 'Newsreader', Georgia, serif;
+  --font:
+    'Public Sans Variable', 'Public Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    Arial, sans-serif;
+  --font-label: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --fw-display: 500;
+  --fw-semi: 600;
+
+  --t-display: 34px;
+  --t-h1: 26px;
+  --t-h2: 18px;
+  --t-body: 15px;
+  --t-body-lh: 22px;
+  --t-sm: 13px;
+  --t-xs: 12px;
+  --t-eyebrow: 11px;
+
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+  --s7: 32px;
+  --s8: 40px;
+
+  --r-sm: 9px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 22px;
+  --r-pill: 999px;
+
+  --shadow-2: 0 4px 14px rgba(22, 32, 42, 0.07), 0 1px 3px rgba(22, 32, 42, 0.05);
+  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+  --tap: 44px;
+  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --dur: 160ms;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --ink: #e7ebee;
+  --ink-2: #c9d0d6;
+  --muted: #9aa6b1;
+  --faint: #6c7883;
+  --bg: #10161d;
+  --surface: #161e27;
+  --surface-2: #1b2530;
+  --surface-3: #222d39;
+  --line: #2a3540;
+  --line-2: #222c36;
+  --accent: #9aa9f0;
+  --accent-tint: #1f2747;
+  --accent-on: #10161d;
+  --ok: #4cc193;
+  --ok-tint: #13332a;
+  --warn: #f0a584;
+  --warn-tint: #3a2219;
+  --fill-strong: #e7ebee;
+  --on-fill: #10161d;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --project-1: #9aa9f0;
+  --project-2: #e08a63;
+  --project-3: #4cc193;
+  --project-4: #b9a2f0;
+  --project-5: #7fc4e6;
+  --project-6: #ee8fb7;
+  --shadow-2: 0 4px 14px rgba(0, 0, 0, 0.35);
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --ink: #e7ebee;
+    --ink-2: #c9d0d6;
+    --muted: #9aa6b1;
+    --faint: #6c7883;
+    --bg: #10161d;
+    --surface: #161e27;
+    --surface-2: #1b2530;
+    --surface-3: #222d39;
+    --line: #2a3540;
+    --line-2: #222c36;
+    --accent: #9aa9f0;
+    --accent-tint: #1f2747;
+    --accent-on: #10161d;
+    --ok: #4cc193;
+    --ok-tint: #13332a;
+    --warn: #f0a584;
+    --warn-tint: #3a2219;
+    --fill-strong: #e7ebee;
+    --on-fill: #10161d;
+    --scrim: rgba(0, 0, 0, 0.6);
+    --project-1: #9aa9f0;
+    --project-2: #e08a63;
+    --project-3: #4cc193;
+    --project-4: #b9a2f0;
+    --project-5: #7fc4e6;
+    --project-6: #ee8fb7;
+    --shadow-2: 0 4px 14px rgba(0, 0, 0, 0.35);
+    color-scheme: dark;
+  }
+}
