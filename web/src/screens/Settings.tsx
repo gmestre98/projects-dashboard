@@ -12,6 +12,7 @@ import {
   type Theme,
 } from '../lib/settings.ts'
 import { useStore } from '../lib/storeContext.ts'
+import { SignIn } from './SignIn.tsx'
 
 export function Settings() {
   const { snap, act, reconnect, error } = useStore()
@@ -49,8 +50,14 @@ export function Settings() {
       {message && <p className="callout callout--quiet">{message}</p>}
 
       <Label>GitHub</Label>
+      <SignIn
+        onSignedIn={() => {
+          setHasToken(true)
+          void reconnect()
+        }}
+      />
       <div className="card">
-        <strong>Personal access token</strong>
+        <strong>{hasToken ? 'Signed in' : 'Or use a personal access token'}</strong>
         <p className="meta">
           {hasToken
             ? error

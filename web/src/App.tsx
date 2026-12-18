@@ -42,9 +42,9 @@ export function App() {
     screen = (
       <div className="welcome">
         <h1>Projects</h1>
-        <p>Add a GitHub token for your private inbox to get started.</p>
+        <p>Sign in with GitHub to see your projects.</p>
         <a className="btn-primary" href="#/settings">
-          Open Settings
+          Sign in
         </a>
       </div>
     )

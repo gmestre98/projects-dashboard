@@ -12,6 +12,8 @@ const config: CapacitorConfig = {
     androidScheme: 'https',
   },
   plugins: {
+    // Native HTTP: GitHub's sign-in endpoints refuse browser (CORS) requests.
+    CapacitorHttp: { enabled: true },
     FirebaseMessaging: { presentationOptions: ['alert', 'sound'] },
   },
 }

@@ -44,6 +44,6 @@ describe('App', () => {
         <App />
       </StoreProvider>,
     )
-    expect(screen.getByText(/Add a GitHub token/)).toBeInTheDocument()
+    expect(screen.getByText(/Sign in with GitHub/)).toBeInTheDocument()
   })
 })
