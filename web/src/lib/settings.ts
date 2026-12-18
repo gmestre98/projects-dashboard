@@ -6,7 +6,6 @@ import { Capacitor } from '@capacitor/core'
 export type Theme = 'system' | 'light' | 'dark'
 
 const TOKEN_KEY = 'pd.token'
-const TOPIC_KEY = 'pd.pushTopic'
 const THEME_KEY = 'pd.theme'
 
 function local(key: string): string | null {
@@ -53,9 +52,6 @@ export async function setToken(token: string | null): Promise<void> {
   }
   setLocal(TOKEN_KEY, token)
 }
-
-export const getPushTopic = () => local(TOPIC_KEY)
-export const setPushTopic = (topic: string | null) => setLocal(TOPIC_KEY, topic)
 
 export function getTheme(): Theme {
   const t = local(THEME_KEY)

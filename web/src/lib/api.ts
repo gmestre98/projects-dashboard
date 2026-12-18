@@ -167,3 +167,18 @@ export async function saveBudget(
   )
   return data
 }
+
+/** Remembers this phone in the inbox so the push workflows can reach it. */
+export async function registerDevice(api: InboxApi, token: string, now = new Date()) {
+  const latest = await api.readJson<{ devices: { token: string; updated: string }[] }>(
+    'config/devices.json',
+  )
+  const devices = (latest?.data.devices ?? []).filter((d) => d.token !== token)
+  devices.push({ token, updated: now.toISOString() })
+  await api.writeJson(
+    'config/devices.json',
+    { devices: devices.slice(-5) },
+    latest?.sha,
+    'Register phone for notifications',
+  )
+}

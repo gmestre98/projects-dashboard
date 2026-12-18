@@ -1,16 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Header, Label, Segmented } from '../components/ui.tsx'
-import { saveBudget } from '../lib/api.ts'
+import { registerDevice, saveBudget } from '../lib/api.ts'
 import { enablePush, isNative } from '../lib/native.ts'
-import {
-  applyTheme,
-  getPushTopic,
-  getTheme,
-  getToken,
-  setPushTopic,
-  setToken,
-  type Theme,
-} from '../lib/settings.ts'
+import { applyTheme, getTheme, getToken, setToken, type Theme } from '../lib/settings.ts'
 import { useStore } from '../lib/storeContext.ts'
 import { SignIn } from './SignIn.tsx'
 
@@ -18,7 +10,6 @@ export function Settings() {
   const { snap, act, reconnect, error } = useStore()
   const [token, setTokenText] = useState('')
   const [hasToken, setHasToken] = useState(false)
-  const [topic, setTopic] = useState(getPushTopic() ?? '')
   const [pushStatus, setPushStatus] = useState<string | null>(null)
   const [theme, setTheme] = useState<Theme>(getTheme())
   const [message, setMessage] = useState<string | null>(null)
@@ -34,9 +25,11 @@ export function Settings() {
     await reconnect()
   }
 
-  async function savePush() {
-    setPushTopic(topic.trim() || null)
-    setPushStatus(topic.trim() ? await enablePush(topic.trim()) : 'Push topic removed.')
+  async function turnOnPush() {
+    const r = await enablePush()
+    if ('reason' in r) return setPushStatus(r.reason)
+    const err = await act((api) => registerDevice(api, r.token))
+    setPushStatus(err ?? 'Notifications are on for this phone.')
   }
 
   async function budget(slug: string, patch: { weeklyTokens?: number | null; paused?: boolean }) {
@@ -82,22 +75,17 @@ export function Settings() {
 
       <Label>Notifications</Label>
       <div className="card">
-        <strong>Push topic</strong>
+        <strong>Push notifications</strong>
         <p className="meta">
-          The secret topic name the agents send to.{' '}
-          {isNative() ? '' : 'Pushes arrive in the Android app.'}
+          {isNative()
+            ? 'When an agent needs you, fails or ships.'
+            : 'Notifications arrive in the Android app.'}
         </p>
-        <div className="field">
-          <input
-            value={topic}
-            autoComplete="off"
-            onChange={(e) => setTopic(e.target.value)}
-            aria-label="Push topic"
-          />
-          <button type="button" className="pill" onClick={() => void savePush()}>
-            Save
+        {isNative() && (
+          <button type="button" className="pill" onClick={() => void turnOnPush()}>
+            Turn on for this phone
           </button>
-        </div>
+        )}
         {pushStatus && <p className="meta">{pushStatus}</p>}
       </div>
 

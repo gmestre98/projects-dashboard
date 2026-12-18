@@ -4,7 +4,9 @@
 
 import { readFileSync } from 'node:fs'
 import { readMarker, toItem, type RawIssue } from '../shared/issues.ts'
-import { makePush, type PushFn } from './push.ts'
+import { INBOX_REPO } from '../shared/config.ts'
+import { GitHub } from '../shared/github.ts'
+import { makePush, type DevicesFile, type PushFn } from './push.ts'
 
 interface IssueEvent {
   action: string
@@ -42,6 +44,8 @@ export async function notify(event: IssueEvent, push: PushFn) {
 
 if (process.argv[1]?.endsWith('notify.ts')) {
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH ?? '', 'utf8')) as IssueEvent
-  const sent = await notify(event, makePush(process.env.PD_FCM_SERVICE_ACCOUNT, process.env.PD_PUSH_TOPIC))
+  const gh = new GitHub(process.env.INBOX_TOKEN ?? '', process.env.INBOX_REPO || INBOX_REPO)
+  const devices = (await gh.readJson<DevicesFile>('config/devices.json'))?.data.devices ?? []
+  const sent = await notify(event, makePush(process.env.PD_FCM_SERVICE_ACCOUNT, devices.map((d) => d.token)))
   console.log(sent ? `push: ${sent.kind} #${event.issue.number}` : 'no push')
 }

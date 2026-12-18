@@ -15,19 +15,20 @@ export async function openLink(url: string) {
 }
 
 /**
- * Subscribes this phone to the push topic the hooks send to. Tapping a push opens
- * the link it carries (the agent's session). Returns a readable status.
+ * Asks for notification permission and returns this phone's push token, or a readable
+ * reason why there is none. Tapping a push opens the link it carries (the agent's session).
  */
-export async function enablePush(topic: string): Promise<string> {
-  if (!isNative()) return 'Push works in the Android app only.'
+export async function enablePush(): Promise<{ token: string } | { reason: string }> {
+  if (!isNative()) return { reason: 'Notifications work in the Android app.' }
   const { FirebaseMessaging } = await import('@capacitor-firebase/messaging')
   const perm = await FirebaseMessaging.requestPermissions()
-  if (perm.receive !== 'granted') return 'Notifications are blocked in Android settings.'
-  await FirebaseMessaging.subscribeToTopic({ topic })
+  if (perm.receive !== 'granted')
+    return { reason: 'Notifications are blocked in Android settings.' }
+  const { token } = await FirebaseMessaging.getToken()
   await FirebaseMessaging.removeAllListeners()
   await FirebaseMessaging.addListener('notificationActionPerformed', (event) => {
     const link = (event.notification.data as { link?: string } | undefined)?.link
     if (link) void openLink(link)
   })
-  return 'Notifications are on.'
+  return { token }
 }

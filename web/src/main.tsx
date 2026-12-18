@@ -7,12 +7,9 @@ import './design/tokens.css'
 import './styles.css'
 import { App } from './App.tsx'
 import { StoreProvider } from './lib/store.tsx'
-import { applyTheme, getPushTopic, getTheme } from './lib/settings.ts'
-import { enablePush, isNative } from './lib/native.ts'
+import { applyTheme, getTheme } from './lib/settings.ts'
 
 applyTheme(getTheme())
-const topic = getPushTopic()
-if (isNative() && topic) void enablePush(topic)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
