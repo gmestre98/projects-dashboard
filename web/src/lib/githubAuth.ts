@@ -28,14 +28,35 @@ async function post<T>(url: string, body: Record<string, string>): Promise<T> {
   return (await res.json()) as T
 }
 
-export async function startSignIn(): Promise<DeviceCode> {
-  const r = await post<{
-    device_code: string
-    user_code: string
-    verification_uri: string
-    interval: number
-    expires_in: number
-  }>('https://github.com/login/device/code', { client_id: GITHUB_CLIENT_ID, scope: 'repo' })
+/** Retries a request that fails to connect: the phone's network is often waking up. */
+async function withRetry<T>(fn: () => Promise<T>, wait: (ms: number) => Promise<void>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn()
+    } catch (e) {
+      if (attempt >= 3 || /sign-in failed/.test((e as Error).message))
+        throw new Error("Can't reach GitHub. Check the phone's connection and try again.", {
+          cause: e,
+        })
+      await wait(1000 * (attempt + 1))
+    }
+  }
+}
+
+export async function startSignIn(
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<DeviceCode> {
+  const r = await withRetry(
+    () =>
+      post<{
+        device_code: string
+        user_code: string
+        verification_uri: string
+        interval: number
+        expires_in: number
+      }>('https://github.com/login/device/code', { client_id: GITHUB_CLIENT_ID, scope: 'repo' }),
+    wait,
+  )
   return {
     deviceCode: r.device_code,
     userCode: r.user_code,

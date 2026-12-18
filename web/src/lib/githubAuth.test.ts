@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { waitForToken } from './githubAuth.ts'
+import { startSignIn, waitForToken } from './githubAuth.ts'
 
 const code = {
   deviceCode: 'd',
@@ -30,5 +30,28 @@ describe('waitForToken', () => {
     await expect(waitForToken(code, new AbortController().signal, noWait)).rejects.toThrow(
       'cancelled on GitHub',
     )
+  })
+})
+
+describe('startSignIn', () => {
+  it('retries when the phone cannot resolve github.com yet', async () => {
+    const body = {
+      device_code: 'd',
+      user_code: 'AB',
+      verification_uri: 'u',
+      interval: 5,
+      expires_in: 900,
+    }
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Unable to resolve host "github.com"'))
+      .mockResolvedValueOnce(json(body))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(startSignIn(noWait)).resolves.toMatchObject({ userCode: 'AB' })
+  })
+
+  it('gives a plain message when GitHub stays unreachable', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Unable to resolve host')))
+    await expect(startSignIn(noWait)).rejects.toThrow("Can't reach GitHub")
   })
 })
