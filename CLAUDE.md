@@ -22,7 +22,7 @@ Check that the Pages deploy and the Android build both finished before reporting
 | `shared/` | Logic used by both the app and the scheduler (issues, recurrence, usage, Lisbon time) |
 | `scheduler/` | Runs from the inbox repo every 30 min: due and recurring prompts, dead runs, budgets, daily summary |
 | `agent-kit/` | Agent rules, hooks, guard and `report.py`, installed into every project with `install.py` |
-| `docs/` | `add-a-project.md` and the saved prompts of the runner and reviewer tasks |
+| `docs/` | `add-a-project.md` and the saved prompt of the runner task |
 
 The data lives in the private repo `gmestre98/projects-inbox` (issues + `config/*.json`).
 
