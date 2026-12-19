@@ -17,6 +17,8 @@ About 15 minutes. A project is any GitHub repo the agents should work on.
 4. **Runner task.** On claude.ai, open the `Projects runner` scheduled task and add the
    project repo to its repositories. (One runner serves every project; its prompt is in
    [runner-prompt.md](runner-prompt.md).)
+   To run its prompts in Claude Code sessions of their own, also follow
+   [project-task.md](project-task.md).
 5. **Check.** Add a small prompt for the project in the app and tap Run. Within the
    hour the issue should move to Working, then to Shipped or Needs you.
 

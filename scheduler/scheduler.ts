@@ -5,10 +5,11 @@
 
 import { DEFAULT_PROJECTS, type BudgetsFile, type ProjectsFile } from '../shared/config.ts'
 import type { GitHub } from '../shared/github.ts'
-import { QUEUED, RUN_LABEL, busyProjects, promptBody, toItem, withStatus, writeMarker, type Item, type RawIssue } from '../shared/issues.ts'
+import { QUEUED, RUN_LABEL, busyProjects, promptBody, sessionIn, toItem, withStatus, writeMarker, type Item, type RawIssue } from '../shared/issues.ts'
 import { nextRun } from '../shared/recurrence.ts'
 import { lisbonDay, lisbonParts, parseLisbon, weekStart } from '../shared/time.ts'
 import { formatTokens, projectTokens, totalTokens, usageOf } from '../shared/usage.ts'
+import type { StartTask, Task } from './tasks.ts'
 
 export type Push = (title: string, body: string, kind: string, link?: string, issue?: number) => Promise<void>
 
@@ -17,6 +18,7 @@ export interface Inbox {
   createIssue: GitHub['createIssue']
   updateIssue: GitHub['updateIssue']
   comment: GitHub['comment']
+  ensureLabel: GitHub['ensureLabel']
   readJson: GitHub['readJson']
 }
 
@@ -34,6 +36,14 @@ interface Ctx {
   items: Item[]
   budgets: BudgetsFile
   projects: ProjectsFile
+  tasks: Map<string, Task>
+  startTask?: StartTask
+}
+
+/** Projects with their own Claude Code task, and how to start one. */
+export interface Tasks {
+  tasks: Map<string, Task>
+  startTask: StartTask
 }
 
 function labelsOf(ctx: Ctx, n: number): string[] {
@@ -69,7 +79,7 @@ async function failStale(ctx: Ctx) {
     if (!item.open || !(item.running || item.status === 'working')) continue
     if (ctx.now.getTime() - new Date(item.updatedAt).getTime() < STALE_HOURS * 36e5) continue
     const why = item.running
-      ? `**Failed**\n\nNo agent picked this up in ${STALE_HOURS} hours. Check the runner task, then run it again.`
+      ? `**Failed**\n\nNo agent picked this up in ${STALE_HOURS} hours. Check its Claude task, then run it again.`
       : `**Failed**\n\nThe session stopped reporting more than ${STALE_HOURS} hours ago. Open it to see where it got to, or run it again.`
     await fail(ctx, item, why)
     ctx.log(`stale #${item.number}`)
@@ -156,8 +166,49 @@ async function releaseQueued(ctx: Ctx) {
       }
       continue
     }
-    await ctx.gh.updateIssue(item.number, { labels: withStatus(labelsOf(ctx, item.number), RUN_LABEL) })
+    const updated = await ctx.gh.updateIssue(item.number, { labels: withStatus(labelsOf(ctx, item.number), RUN_LABEL) })
+    ctx.raw.set(item.number, updated)
     ctx.log(`released #${item.number}`)
+  }
+}
+
+/**
+ * Starts released prompts of projects that have their own Claude Code task, each in a new
+ * session. `run:<slug>` replaces `run` first, so neither the shared runner nor the next pass
+ * takes the prompt too. If the start fails, `run` comes back and the shared runner takes it.
+ */
+async function startReleased(ctx: Ctx) {
+  if (!ctx.startTask) return
+  for (const raw of [...ctx.raw.values()].sort((a, b) => a.number - b.number)) {
+    const item = toItem(raw)
+    const task = item.project && ctx.tasks.get(item.project)
+    if (!task || !item.open || !labelsOf(ctx, item.number).includes(RUN_LABEL)) continue
+    const reason = blockReason(ctx, item.project!)
+    if (reason) {
+      await ctx.gh.updateIssue(item.number, { labels: withStatus(labelsOf(ctx, item.number), null) })
+      await ctx.gh.comment(item.number, `Not started: ${reason}.`)
+      continue
+    }
+    const label = `${RUN_LABEL}:${item.project}`
+    await ctx.gh.ensureLabel(label, 'dce1de', "Started in the project's own Claude Code task")
+    await ctx.gh.updateIssue(item.number, { labels: withStatus(labelsOf(ctx, item.number), label) })
+    let session: string | null
+    try {
+      session = sessionIn(await ctx.startTask(task, item.number, item.title))
+    } catch (e) {
+      const why = (e as Error).message
+      ctx.log(`could not start #${item.number}: ${why}`)
+      await ctx.gh.updateIssue(item.number, {
+        labels: withStatus(labelsOf(ctx, item.number), RUN_LABEL),
+        body: writeMarker(raw.body, { ...item.marker, startFailed: true }),
+      })
+      if (!item.marker.startFailed)
+        await ctx.gh.comment(item.number, `Couldn't start the project's own Claude Code task (${why}). The shared runner takes this prompt instead.`)
+      continue
+    }
+    ctx.log(`started #${item.number}`)
+    // The link shows at once, before the session reports for the first time.
+    if (session) await ctx.gh.updateIssue(item.number, { body: writeMarker(raw.body, { ...item.marker, session }) })
   }
 }
 
@@ -217,7 +268,7 @@ async function dailySummaries(ctx: Ctx) {
   }
 }
 
-export async function runScheduler(gh: Inbox, now: Date, push: Push, log: (m: string) => void = () => {}) {
+export async function runScheduler(gh: Inbox, now: Date, push: Push, log: (m: string) => void = () => {}, own?: Tasks) {
   const since = `${weekStart(now)}T00:00:00Z`
   const [open, recent, budgets, projects] = await Promise.all([
     gh.issues({ state: 'open' }),
@@ -236,11 +287,14 @@ export async function runScheduler(gh: Inbox, now: Date, push: Push, log: (m: st
     items: [...raw.values()].map(toItem),
     budgets: budgets?.data ?? { projects: {} },
     projects: projects?.data ?? DEFAULT_PROJECTS,
+    tasks: own?.tasks ?? new Map(),
+    startTask: own?.startTask,
   }
   await failStale(ctx)
   await startScheduled(ctx)
   await startRecurring(ctx)
   await releaseQueued(ctx)
+  await startReleased(ctx)
   await budgetAlerts(ctx)
   await dailySummaries(ctx)
 }

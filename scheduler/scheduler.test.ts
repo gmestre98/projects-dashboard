@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { RawIssue } from '../shared/issues.ts'
 import { promptBody, readMarker, writeMarker } from '../shared/issues.ts'
 import { runScheduler, type Inbox } from './scheduler.ts'
+import { makeStartTask, readTask, tasksFrom } from './tasks.ts'
 
 class FakeInbox implements Inbox {
   store = new Map<number, RawIssue>()
@@ -49,6 +50,7 @@ class FakeInbox implements Inbox {
   async comment(n: number, body: string) {
     this.commentsBy.set(n, [...(this.commentsBy.get(n) ?? []), body])
   }
+  async ensureLabel() {}
   async readJson<T>(path: string) {
     return path in this.files ? { data: this.files[path] as T, sha: 's' } : null
   }
@@ -198,4 +200,63 @@ test('the summary lists the decisions asked that day', async () => {
   const s = [...gh.store.values()].find((i) => i.title === 'Summary · benfica · 2026-12-18')!
   assert.match(s.body!, /Decisions asked\n\n- One or two\? \(#1\)/)
   assert.doesNotMatch(s.body!, /Older/)
+})
+
+const own = (startTask: (issue: number) => Promise<string | null>) => ({
+  tasks: new Map([['benfica', { id: 'trig_1', token: 't' }]]),
+  startTask: (_: unknown, issue: number) => startTask(issue),
+})
+
+test('a project with its own task gets one new session per prompt; others keep the runner', async () => {
+  const gh = new FakeInbox()
+  const mine = gh.add('Mine', promptBody('a'), ['kind:prompt', 'project:benfica', 'status:queued'])
+  const other = gh.add('Other', promptBody('b'), ['kind:prompt', 'project:khiimori', 'status:queued'])
+  const started: number[] = []
+  const tasks = own(async (n) => {
+    started.push(n)
+    return 'https://claude.ai/code/session_7'
+  })
+  await runScheduler(gh, at('2026-12-18T12:00:00Z'), noPush, undefined, tasks)
+  await runScheduler(gh, at('2026-12-18T12:30:00Z'), noPush, undefined, tasks)
+  assert.deepEqual(started, [mine])
+  assert.deepEqual(gh.labels(mine), ['kind:prompt', 'project:benfica', 'run:benfica'])
+  assert.equal(readMarker(gh.store.get(mine)!.body).session, 'https://claude.ai/code/session_7')
+  assert.deepEqual(gh.labels(other), ['kind:prompt', 'project:khiimori', 'run'])
+})
+
+test('a task that does not start leaves the prompt to the shared runner, and says so once', async () => {
+  const gh = new FakeInbox()
+  const n = gh.add('Mine', promptBody('a'), ['kind:prompt', 'project:benfica', 'run'])
+  const tasks = own(async () => {
+    throw new Error('error 401')
+  })
+  await runScheduler(gh, at('2026-12-18T12:00:00Z'), noPush, undefined, tasks)
+  await runScheduler(gh, at('2026-12-18T12:30:00Z'), noPush, undefined, tasks)
+  assert.deepEqual(gh.labels(n), ['kind:prompt', 'project:benfica', 'run'])
+  assert.equal(gh.commentsBy.get(n)?.length, 1)
+})
+
+test('a paused project starts no session', async () => {
+  const gh = new FakeInbox()
+  gh.files['config/budgets.json'] = { projects: { benfica: { paused: true } } }
+  const n = gh.add('Mine', promptBody('a'), ['kind:prompt', 'project:benfica', 'run'])
+  await runScheduler(gh, at('2026-12-18T12:00:00Z'), noPush, undefined, own(async () => assert.fail('started')))
+  assert.deepEqual(gh.labels(n), ['kind:prompt', 'project:benfica'])
+})
+
+test('reads the task from the pasted URL and token, and calls only that task', async () => {
+  const secret = 'https://api.anthropic.com/v1/claude_code/routines/trig_01AB/fire\nsk-ant-oat01-x_Y-z\n'
+  assert.deepEqual(readTask(secret), { id: 'trig_01AB', token: 'sk-ant-oat01-x_Y-z' })
+  assert.equal(readTask('trig_01AB'), null)
+  assert.deepEqual([...tasksFrom({ CLAUDE_TASK_WORKOUT_LOG: secret, CLAUDE_TASK_BENFICA: '' }, ['workout-log', 'benfica']).keys()], ['workout-log'])
+  let url = ''
+  let init: RequestInit | undefined
+  const start = makeStartTask((async (u: string, i: RequestInit) => {
+    url = u
+    init = i
+    return Response.json({ claude_code_session_url: 'https://claude.ai/code/session_1' })
+  }) as unknown as typeof fetch)
+  assert.equal(await start(readTask(secret)!, 7, 'Fix'), 'https://claude.ai/code/session_1')
+  assert.match(url, /routines\/trig_01AB\/fire$/)
+  assert.deepEqual(JSON.parse(init!.body as string), { text: 'Inbox issue #7: Fix' })
 })
