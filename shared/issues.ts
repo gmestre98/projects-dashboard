@@ -54,29 +54,41 @@ export interface Item {
   url: string
 }
 
-const MARKER_RE = /<!-- projects-dashboard: (\{[\s\S]*?\}) -->/
+// Cloud sessions save through a proxy that puts backticks around a bare session link, which
+// can leave one before `-->`; the next save then adds a second marker.
+const MARKER_RE = /<!-- projects-dashboard: (\{(?:(?!-->)[\s\S])*\})[ `]*-->/
+const MARKERS_RE = new RegExp(`\\s*${MARKER_RE.source}`, 'g')
 
+const SESSION_RE = /https:\/\/claude\.ai\/code\/[A-Za-z0-9_-]+/
+
+/** The first Claude session link in a text. */
+export const sessionIn = (text: unknown): string | null =>
+  (typeof text === 'string' && text.match(SESSION_RE)?.[0]) || null
+
+/** Everything the issue's markers say; the latest one wins. */
 export function readMarker(body: string | null | undefined): Marker {
-  const m = body?.match(MARKER_RE)
-  if (!m) return {}
-  try {
-    return JSON.parse(m[1]) as Marker
-  } catch {
-    return {}
+  const out: Marker = {}
+  for (const m of (body ?? '').matchAll(MARKERS_RE)) {
+    try {
+      Object.assign(out, JSON.parse(m[1]) as Marker)
+    } catch {
+      // damaged beyond repair: use what the others say
+    }
   }
+  if (out.session) out.session = sessionIn(out.session)
+  return out
 }
 
 export function writeMarker(body: string | null | undefined, data: Marker): string {
   const block = `<!-- projects-dashboard: ${JSON.stringify(data)} -->`
-  const text = body ?? ''
-  if (MARKER_RE.test(text)) return text.replace(MARKER_RE, () => block)
+  const text = (body ?? '').replace(MARKERS_RE, '')
   return `${text.trimEnd()}\n\n${block}`.trimStart()
 }
 
 /** Sections of an issue-form body: "### Prompt\n\ntext" → { Prompt: "text" }. */
 export function sections(body: string | null | undefined): Record<string, string> {
   const out: Record<string, string> = {}
-  const text = (body ?? '').replace(MARKER_RE, '')
+  const text = (body ?? '').replace(MARKERS_RE, '')
   const parts = text.split(/^### +/m).slice(1)
   for (const part of parts) {
     const nl = part.indexOf('\n')
@@ -111,7 +123,7 @@ export function toItem(raw: RawIssue): Item {
     running: names.some(isRunLabel),
     open: raw.state === 'open',
     closedAs,
-    prompt: s.Prompt ?? (raw.body ?? '').replace(MARKER_RE, '').trim(),
+    prompt: s.Prompt ?? (raw.body ?? '').replace(MARKERS_RE, '').trim(),
     runAt: s['Run at'] || null,
     repeat: s.Repeat || null,
     marker,

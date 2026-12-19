@@ -96,7 +96,7 @@ export function Home({
               className="pill pill--needs"
               onClick={() => void openLink(i.marker.session as string)}
             >
-              Open
+              Open in Claude
             </button>
           )}
         </article>

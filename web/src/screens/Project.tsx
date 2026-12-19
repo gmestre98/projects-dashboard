@@ -194,9 +194,13 @@ function SessionRow({ item, now }: { item: Item; now: Date }) {
           {v.label} · {ago(item.closedAt ?? item.updatedAt, now)}
         </span>
       </a>
-      {v.tone === 'needs' && link && (
-        <button type="button" className="pill pill--needs" onClick={() => void openLink(link)}>
-          Open
+      {item.open && link && (
+        <button
+          type="button"
+          className={`pill ${v.tone === 'needs' ? 'pill--needs' : ''}`}
+          onClick={() => void openLink(link)}
+        >
+          Open in Claude
         </button>
       )}
       {v.tone === 'shipped' && (

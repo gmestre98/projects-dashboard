@@ -55,6 +55,20 @@ test('marker and sections round trip', () => {
   assert.deepEqual(readMarker('nothing here'), {})
 })
 
+test('a marker damaged around its session link is still read, and repaired on the next write', () => {
+  const link = 'https://claude.ai/code/session_1'
+  const body =
+    '### Prompt\n\nHi\n\n' +
+    `<!-- projects-dashboard: {"session":"\` ${link}","usage":{"d":{"m":[1,0,0,0]}}} \` -->\n\n` +
+    '<!-- projects-dashboard: {"usage":{"d":{"m":[2,0,0,0]}}} -->'
+  const fixed = { session: link, usage: { d: { m: [2, 0, 0, 0] } } }
+  assert.deepEqual(readMarker(body), fixed)
+  assert.deepEqual(sections(body), { Prompt: 'Hi' })
+  const again = writeMarker(body, readMarker(body))
+  assert.equal(again.match(/projects-dashboard:/g)?.length, 1)
+  assert.deepEqual(readMarker(again), fixed)
+})
+
 const raw = (over: Partial<RawIssue>): RawIssue => ({
   number: 1,
   title: 't',

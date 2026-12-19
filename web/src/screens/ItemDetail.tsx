@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Item } from '../../../shared/issues.ts'
+import { sessionIn, type Item } from '../../../shared/issues.ts'
 import { formatTokens, totalTokens, usageOf } from '../../../shared/usage.ts'
 import { Dot, Header, Label, Prose } from '../components/ui.tsx'
 import { approve, close, remove, run } from '../lib/api.ts'
@@ -43,7 +43,8 @@ export function ItemDetail({
       />
     )
   const v = viewOf(item)
-  const session = typeof item.marker.session === 'string' ? item.marker.session : null
+  const session =
+    item.marker.session ?? sessionIn(notes.findLast((n) => n.body.startsWith('Started: '))?.body)
   const tokens = totalTokens(usageOf(item))
   const editable =
     item.open &&
@@ -71,16 +72,16 @@ export function ItemDetail({
       </p>
       {message && <p className="callout">{message}</p>}
 
-      <div className="actions">
-        {session && (
-          <button
-            type="button"
-            className={`pill ${v.tone === 'needs' ? 'pill--needs' : ''}`}
-            onClick={() => void openLink(session)}
-          >
-            Open session
+      {session && (
+        <>
+          <button type="button" className="btn-primary" onClick={() => void openLink(session)}>
+            Open in Claude
           </button>
-        )}
+          <p className="meta">See the agent's work, answer it or send it a message.</p>
+        </>
+      )}
+
+      <div className="actions">
         {item.open && item.kind === 'prompt' && item.status === 'proposed' && (
           <button type="button" className="pill" onClick={() => doAct((a) => approve(a, item))}>
             Approve

@@ -1,11 +1,20 @@
 // Things that behave differently inside the Android app: opening links, push, back.
 
 import { Capacitor } from '@capacitor/core'
+import { sessionIn } from '../../../shared/issues.ts'
 
 export const isNative = () => Capacitor.isNativePlatform()
 
-/** Opens a claude.ai session link: in the Android app this hands it to the Claude app. */
+/**
+ * Opens a link. In the Android app a session goes to the Claude app: leaving the page makes
+ * Android pick the app for the link (the browser without it). `Browser` never would, it
+ * always opens a browser tab.
+ */
 export async function openLink(url: string) {
+  if (isNative() && sessionIn(url)) {
+    location.href = url
+    return
+  }
   if (isNative()) {
     const { Browser } = await import('@capacitor/browser')
     await Browser.open({ url })
