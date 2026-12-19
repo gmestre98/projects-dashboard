@@ -26,10 +26,15 @@ function setLocal(key: string, value: string | null) {
   }
 }
 
+/**
+ * The Keystore plugin, wrapped in an object. Never return a Capacitor plugin itself from an
+ * async function: it answers to any method name, `then` included, so `await` takes it for a
+ * promise and waits forever.
+ */
 async function secure() {
   if (!Capacitor.isNativePlatform()) return null
-  const mod = await import('capacitor-secure-storage-plugin')
-  return mod.SecureStoragePlugin
+  const { SecureStoragePlugin } = await import('capacitor-secure-storage-plugin')
+  return { keystore: SecureStoragePlugin }
 }
 
 /** Where the sign-in was found on this open, for the diagnostics line in Settings. */
@@ -45,6 +50,25 @@ function timeout<T>(p: Promise<T>): Promise<T> {
   ])
 }
 
+/** Copies the sign-in to the Keystore (or removes it there) without making anyone wait. */
+async function keepInKeystore(token: string | null) {
+  try {
+    const s = await secure()
+    if (!s) return
+    await timeout(
+      token
+        ? s.keystore.set({ key: TOKEN_KEY, value: token })
+        : s.keystore.remove({ key: TOKEN_KEY }),
+    )
+    if (token) note('sign-in saved (keystore ok)')
+  } catch (e) {
+    note(`keystore write: ${(e as Error).message}`)
+  }
+}
+
+/** Whether this open already made sure the Keystore has its copy. */
+let copied = false
+
 /**
  * Reads the saved GitHub token: first from the app's private storage, which is instant,
  * then from the Android Keystore copy. A Keystore that doesn't answer never blocks
@@ -54,12 +78,15 @@ export async function getToken(): Promise<string | null> {
   const saved = local(TOKEN_KEY)
   if (saved) {
     tokenSource = 'app storage'
+    // App storage is lost when the app's address changes; the Keystore copy is not.
+    if (!copied) void keepInKeystore(saved)
+    copied = true
     return saved
   }
   const s = await secure()
   if (s) {
     try {
-      const value = (await timeout(s.get({ key: TOKEN_KEY }))).value
+      const value = (await timeout(s.keystore.get({ key: TOKEN_KEY }))).value
       if (value) {
         tokenSource = 'keystore'
         setLocal(TOKEN_KEY, value)
@@ -79,13 +106,8 @@ export async function setToken(token: string | null): Promise<void> {
   setLocal(TOKEN_KEY, token)
   tokenSource = token ? 'app storage' : 'none'
   note(token ? `sign-in saved (app storage ${local(TOKEN_KEY) ? 'ok' : 'FAILED'})` : 'signed out')
-  const s = await secure()
-  if (!s) return
-  const write = token ? s.set({ key: TOKEN_KEY, value: token }) : s.remove({ key: TOKEN_KEY })
-  void timeout(write).then(
-    () => token && note('sign-in saved (keystore ok)'),
-    (e: Error) => note(`keystore write: ${e.message}`),
-  )
+  copied = true
+  void keepInKeystore(token)
 }
 
 export function getTheme(): Theme {

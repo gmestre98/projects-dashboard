@@ -3,8 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const store = new Map<string, string>()
 let broken = false
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => true } }))
+// Like a real Capacitor plugin, it answers to any method name, `then` included.
+const { asPlugin } = vi.hoisted(() => ({
+  asPlugin: <T extends object>(impl: T): T =>
+    new Proxy(impl, {
+      get: (t, p) => (p in t ? t[p as keyof T] : () => new Promise(() => undefined)),
+    }),
+}))
 vi.mock('capacitor-secure-storage-plugin', () => ({
-  SecureStoragePlugin: {
+  SecureStoragePlugin: asPlugin({
     set: async ({ key, value }: { key: string; value: string }) => {
       if (broken) throw new Error('Keystore unavailable')
       store.set(key, value)
@@ -14,7 +21,7 @@ vi.mock('capacitor-secure-storage-plugin', () => ({
       return { value: store.get(key)! }
     },
     remove: async ({ key }: { key: string }) => void store.delete(key),
-  },
+  }),
 }))
 
 const { getToken, setToken } = await import('./settings.ts')
@@ -40,6 +47,13 @@ describe('saved sign-in', () => {
   it('stays signed in when the Keystore fails on this phone', async () => {
     broken = true
     await setToken('tok')
+    expect(await getToken()).toBe('tok')
+  })
+
+  it('finds the sign-in in the Keystore when app storage was emptied by an update', async () => {
+    await setToken('tok')
+    await vi.waitFor(() => expect(store.get('pd.token')).toBe('tok'))
+    localStorage.clear()
     expect(await getToken()).toBe('tok')
   })
 

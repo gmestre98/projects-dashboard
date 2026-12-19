@@ -26,14 +26,15 @@ const PUSH_KEY = 'pd.push'
 /** Notifications were turned on for this phone. */
 export const pushOn = () => localStorage.getItem(PUSH_KEY) !== null
 
+/** Wrapped in an object: a plugin returned from an async function never resolves (settings.ts). */
 async function messaging() {
-  return (await import('@capacitor-firebase/messaging')).FirebaseMessaging
+  return { fm: (await import('@capacitor-firebase/messaging')).FirebaseMessaging }
 }
 
 /** Runs at start, so a tap that opens the closed app is handled too. */
 export async function listenForPushTaps() {
   if (!isNative()) return
-  const fm = await messaging()
+  const { fm } = await messaging()
   await fm.addListener('notificationActionPerformed', (event) => {
     const t = pushTarget(event.notification.data)
     if ('link' in t) void openLink(t.link)
@@ -44,7 +45,7 @@ export async function listenForPushTaps() {
 /** Asks for notification permission and returns this phone's push token, or why there is none. */
 export async function enablePush(): Promise<{ token: string } | { reason: string }> {
   if (!isNative()) return { reason: 'Notifications work in the Android app.' }
-  const fm = await messaging()
+  const { fm } = await messaging()
   const perm = await fm.requestPermissions()
   if (perm.receive !== 'granted')
     return { reason: 'Notifications are blocked in Android settings.' }
@@ -57,7 +58,8 @@ export const rememberPush = (token: string | null) =>
 /** Android replaces push tokens now and then: the new one, when it has to be registered. */
 export async function renewedPushToken(): Promise<string | null> {
   if (!isNative() || !pushOn()) return null
-  const { token } = await (await messaging()).getToken()
+  const { fm } = await messaging()
+  const { token } = await fm.getToken()
   return token !== localStorage.getItem(PUSH_KEY) ? token : null
 }
 
