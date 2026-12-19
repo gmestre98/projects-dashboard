@@ -11,8 +11,9 @@ which also takes a prompt when its task can't be started.
 2. **Save its key.** Copy the Fire URL and the token (shown once) into one Actions secret of
    `projects-inbox`, one per line. Its name is `CLAUDE_TASK_` plus the project's slug in
    capitals with underscores, for example `CLAUDE_TASK_WORKOUT_LOG`.
-3. **Pass it to the scheduler.** The inbox's `scheduler.yml` lists each secret under `env`;
-   add the line for a new project.
+3. **Pass it to the scheduler.** The inbox's `.github/workflows/scheduler.yml` is a copy of
+   [inbox-scheduler.yml](inbox-scheduler.yml), which lists each secret under `env`. Add the
+   line for a new project to both.
 
 To go back to the shared runner, delete the secret.
 
