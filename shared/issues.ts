@@ -60,6 +60,7 @@ const MARKER_RE = /<!-- projects-dashboard: (\{(?:(?!-->)[\s\S])*\})[ `]*-->/
 const MARKERS_RE = new RegExp(`\\s*${MARKER_RE.source}`, 'g')
 
 const SESSION_RE = /https:\/\/claude\.ai\/code\/[A-Za-z0-9_-]+/
+const SESSION_ID_RE = /session_[A-Za-z0-9_-]+/
 
 /** The first Claude session link in a text. */
 export const sessionIn = (text: unknown): string | null =>
@@ -75,12 +76,17 @@ export function readMarker(body: string | null | undefined): Marker {
       // damaged beyond repair: use what the others say
     }
   }
-  if (out.session) out.session = sessionIn(out.session)
+  // Markers store the session's id; older ones the whole link.
+  if (out.session) {
+    const id = out.session.match(SESSION_ID_RE)?.[0]
+    out.session = id ? `https://claude.ai/code/${id}` : null
+  }
   return out
 }
 
 export function writeMarker(body: string | null | undefined, data: Marker): string {
-  const block = `<!-- projects-dashboard: ${JSON.stringify(data)} -->`
+  const id = data.session?.match(SESSION_ID_RE)?.[0]
+  const block = `<!-- projects-dashboard: ${JSON.stringify(id ? { ...data, session: id } : data)} -->`
   const text = (body ?? '').replace(MARKERS_RE, '')
   return `${text.trimEnd()}\n\n${block}`.trimStart()
 }

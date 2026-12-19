@@ -67,6 +67,7 @@ test('a marker damaged around its session link is still read, and repaired on th
   const again = writeMarker(body, readMarker(body))
   assert.equal(again.match(/projects-dashboard:/g)?.length, 1)
   assert.deepEqual(readMarker(again), fixed)
+  assert.ok(!again.includes('https://')) // only the id is stored
 })
 
 const raw = (over: Partial<RawIssue>): RawIssue => ({

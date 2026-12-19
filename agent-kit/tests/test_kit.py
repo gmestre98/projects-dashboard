@@ -139,6 +139,30 @@ class KitTest(unittest.TestCase):
         self.assertEqual(pd_common.read_marker(body), {"a": 2, "b": [1]})
         self.assertEqual(body.count("projects-dashboard:"), 1)
 
+    def test_marker_stores_the_session_id_and_reads_the_link(self):
+        link = "https://claude.ai/code/session_1"
+        body = pd_common.write_marker("b", {"session": link})
+        self.assertNotIn("https://", body)  # nothing for the cloud proxy to rewrite
+        self.assertEqual(pd_common.read_marker(body), {"session": link})
+
+    def test_damaged_markers_are_read_and_merged_on_the_next_write(self):
+        link = "https://claude.ai/code/session_1"
+        self.gh.create_issue(
+            "p",
+            "### Prompt\nDo it\n\n"
+            + f'<!-- projects-dashboard: {{"session":"` {link}","usage":{{"d":{{"m":[1,0,0,0]}}}}}} ` -->\n\n'
+            + '<!-- projects-dashboard: {"usage":{"d":{"m":[2,0,0,0]}}} -->',
+            [],
+        )
+        self.gh.update_marker(1, {"branch": "main"})
+        body = self.gh.issue(1)["body"]
+        self.assertEqual(body.count("projects-dashboard:"), 1)
+        self.assertTrue(body.startswith("### Prompt\nDo it\n"))
+        self.assertEqual(
+            pd_common.read_marker(body),
+            {"session": link, "usage": {"d": {"m": [2, 0, 0, 0]}}, "branch": "main"},
+        )
+
     # --- usage ----------------------------------------------------------------
     def test_usage_dedupes_split_messages_and_buckets_by_lisbon_day(self):
         path = transcript(
