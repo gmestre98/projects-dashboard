@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { GitHub } from './github.ts'
-import { promptBody, readMarker, sections, toItem, withStatus, writeMarker, type RawIssue } from './issues.ts'
+import { promptBody, readMarker, sections, sessionIn, toItem, withStatus, writeMarker, type RawIssue } from './issues.ts'
 import { describeRule, nextRun, parseRule } from './recurrence.ts'
 import { fromLisbon, lisbonDay, parseLisbon, weekStart } from './time.ts'
 import { byDay, costUSD, projectTokens, totalTokens } from './usage.ts'
@@ -117,4 +117,12 @@ test('reads are revalidated, so a prompt just written is not hidden by the brows
   })
   await gh.issues({ state: 'open' })
   assert.equal(init?.cache, 'no-cache')
+})
+
+test('an Agent run link is kept as the session and found in comments', () => {
+  const run = 'https://github.com/gmestre98/projects-dashboard/actions/runs/42'
+  assert.equal(readMarker(writeMarker('b', { session: run })).session, run)
+  assert.equal(readMarker(writeMarker('b', { session: 'https://evil.example/x' })).session, null)
+  assert.equal(sessionIn(`Started: ${run}`), run)
+  assert.equal(sessionIn('Started: https://claude.ai/code/session_1'), 'https://claude.ai/code/session_1')
 })

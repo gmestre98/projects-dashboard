@@ -20,9 +20,10 @@ Check that the Pages deploy and the Android build both finished before reporting
 | --- | --- |
 | `web/` | The app: React + TypeScript + Vite PWA, Android app via Capacitor |
 | `shared/` | Logic used by both the app and the scheduler (issues, recurrence, usage, Lisbon time) |
-| `scheduler/` | Runs from the inbox repo every 30 min: due and recurring prompts, dead runs, budgets, daily summary |
+| `scheduler/` | Runs here every 5 min (`scheduler.yml`): due and recurring prompts, dead runs, budgets, daily summary; starts Agent runs |
 | `agent-kit/` | Agent rules, hooks, guard and `report.py`, installed into every project with `install.py` |
-| `docs/` | `add-a-project.md` and the saved prompt of the runner task |
+| `docs/` | `agents.md` (how prompts run, one-time secrets) and `add-a-project.md` |
+| `.github/workflows/agent.yml` | One Claude Code run per prompt, one at a time per project |
 
 The data lives in the private repo `gmestre98/projects-inbox` (issues + `config/*.json`).
 

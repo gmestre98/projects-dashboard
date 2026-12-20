@@ -1,0 +1,35 @@
+name: Scheduler
+
+# Starts due, recurring and queued prompts as Agent runs, holds back paused or over-budget
+# projects, warns at 80% of a budget, and writes the 21:30 daily summary. It runs here, in a
+# public repo, so it costs no Actions minutes; it logs only issue numbers. Agent runs start
+# it again when they end, so the next prompt doesn't wait for the timer.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write # starts Agent runs
+  contents: read
+
+concurrency:
+  group: scheduler
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+      - run: node scheduler/main.ts
+        env:
+          INBOX_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
+          INBOX_REPO: gmestre98/projects-inbox
+          AGENT_TOKEN: ${{ github.token }}
+          AGENT_REPO: ${{ github.repository }}
+          PD_FCM_SERVICE_ACCOUNT: ${{ secrets.PD_FCM_SERVICE_ACCOUNT }}

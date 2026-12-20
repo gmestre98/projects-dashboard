@@ -41,7 +41,7 @@ export interface Item {
   kind: Kind
   project: string | null
   status: Status | null
-  running: boolean // has the run label, waiting for the runner
+  running: boolean // has a run label: released, or its Agent run is starting
   open: boolean
   closedAs: 'shipped' | 'dropped' | null
   prompt: string
@@ -61,10 +61,12 @@ const MARKERS_RE = new RegExp(`\\s*${MARKER_RE.source}`, 'g')
 
 const SESSION_RE = /https:\/\/claude\.ai\/code\/[A-Za-z0-9_-]+/
 const SESSION_ID_RE = /session_[A-Za-z0-9_-]+/
+/** An Agent run in GitHub Actions: the app opens it like a session. */
+const RUN_LINK_RE = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+/
 
-/** The first Claude session link in a text. */
+/** The first session or Agent run link in a text. */
 export const sessionIn = (text: unknown): string | null =>
-  (typeof text === 'string' && text.match(SESSION_RE)?.[0]) || null
+  (typeof text === 'string' && (text.match(SESSION_RE)?.[0] ?? text.match(RUN_LINK_RE)?.[0])) || null
 
 /** Everything the issue's markers say; the latest one wins. */
 export function readMarker(body: string | null | undefined): Marker {
@@ -76,10 +78,10 @@ export function readMarker(body: string | null | undefined): Marker {
       // damaged beyond repair: use what the others say
     }
   }
-  // Markers store the session's id; older ones the whole link.
+  // Markers store a Claude session's id (older ones the whole link), or an Agent run's link.
   if (out.session) {
     const id = out.session.match(SESSION_ID_RE)?.[0]
-    out.session = id ? `https://claude.ai/code/${id}` : null
+    out.session = id ? `https://claude.ai/code/${id}` : (out.session.match(RUN_LINK_RE)?.[0] ?? null)
   }
   return out
 }
@@ -142,11 +144,11 @@ export function toItem(raw: RawIssue): Item {
 
 /**
  * Waiting for its project to be free. One prompt per project runs at a time: the next is
- * released when the previous one finishes, or by the scheduler within 30 minutes.
+ * released when the previous one finishes, or by the scheduler within 5 minutes.
  */
 export const QUEUED = 'status:queued'
 
-/** The label that starts the runner. (run:<slug> is the older per-project form.) */
+/** A released prompt waiting to start. run:<slug>: its Agent run was started. */
 export const RUN_LABEL = 'run'
 export const isRunLabel = (l: string) => l === RUN_LABEL || l.startsWith('run:')
 

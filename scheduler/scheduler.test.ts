@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { RawIssue } from '../shared/issues.ts'
 import { promptBody, readMarker, writeMarker } from '../shared/issues.ts'
 import { runScheduler, type Inbox } from './scheduler.ts'
-import { makeStartTask, readTask, tasksFrom } from './tasks.ts'
+import { makeStartAgent } from './agent.ts'
 
 class FakeInbox implements Inbox {
   store = new Map<number, RawIssue>()
@@ -202,61 +202,72 @@ test('the summary lists the decisions asked that day', async () => {
   assert.doesNotMatch(s.body!, /Older/)
 })
 
-const own = (startTask: (issue: number) => Promise<string | null>) => ({
-  tasks: new Map([['benfica', { id: 'trig_1', token: 't' }]]),
-  startTask: (_: unknown, issue: number) => startTask(issue),
-})
+const RUN = 'https://github.com/gmestre98/projects-dashboard/actions/runs/7'
 
-test('a project with its own task gets one new session per prompt; others keep the runner', async () => {
+test('every released prompt starts its own Agent run, one per project at a time', async () => {
   const gh = new FakeInbox()
-  const mine = gh.add('Mine', promptBody('a'), ['kind:prompt', 'project:benfica', 'status:queued'])
-  const other = gh.add('Other', promptBody('b'), ['kind:prompt', 'project:khiimori', 'status:queued'])
-  const started: number[] = []
-  const tasks = own(async (n) => {
-    started.push(n)
-    return 'https://claude.ai/code/session_7'
-  })
-  await runScheduler(gh, at('2026-12-18T12:00:00Z'), noPush, undefined, tasks)
-  await runScheduler(gh, at('2026-12-18T12:30:00Z'), noPush, undefined, tasks)
-  assert.deepEqual(started, [mine])
-  assert.deepEqual(gh.labels(mine), ['kind:prompt', 'project:benfica', 'run:benfica'])
-  assert.equal(readMarker(gh.store.get(mine)!.body).session, 'https://claude.ai/code/session_7')
-  assert.deepEqual(gh.labels(other), ['kind:prompt', 'project:khiimori', 'run'])
+  const a = gh.add('A', promptBody('a'), ['kind:prompt', 'project:benfica', 'status:queued'])
+  const b = gh.add('B', promptBody('b'), ['kind:prompt', 'project:khiimori', 'status:queued'])
+  const c = gh.add('C', promptBody('c'), ['kind:prompt', 'project:benfica', 'status:queued'])
+  const started: [number, string][] = []
+  const start = async (n: number, p: string) => {
+    started.push([n, p])
+    return RUN
+  }
+  await runScheduler(gh, at('2026-12-18T12:00:00Z'), noPush, undefined, start)
+  await runScheduler(gh, at('2026-12-18T12:05:00Z'), noPush, undefined, start)
+  assert.deepEqual(started, [
+    [a, 'benfica'],
+    [b, 'khiimori'],
+  ])
+  assert.deepEqual(gh.labels(a), ['kind:prompt', 'project:benfica', 'run:benfica'])
+  assert.equal(readMarker(gh.store.get(a)!.body).session, RUN)
+  assert.deepEqual(gh.labels(c), ['kind:prompt', 'project:benfica', 'status:queued'])
 })
 
-test('a task that does not start leaves the prompt to the shared runner, and says so once', async () => {
+test('a run that does not start is tried again on the next pass, and said once', async () => {
   const gh = new FakeInbox()
   const n = gh.add('Mine', promptBody('a'), ['kind:prompt', 'project:benfica', 'run'])
-  const tasks = own(async () => {
+  let calls = 0
+  const start = async () => {
+    calls++
     throw new Error('error 401')
-  })
-  await runScheduler(gh, at('2026-12-18T12:00:00Z'), noPush, undefined, tasks)
-  await runScheduler(gh, at('2026-12-18T12:30:00Z'), noPush, undefined, tasks)
+  }
+  await runScheduler(gh, at('2026-12-18T12:00:00Z'), noPush, undefined, start)
+  await runScheduler(gh, at('2026-12-18T12:05:00Z'), noPush, undefined, start)
+  assert.equal(calls, 2)
   assert.deepEqual(gh.labels(n), ['kind:prompt', 'project:benfica', 'run'])
   assert.equal(gh.commentsBy.get(n)?.length, 1)
+  await runScheduler(gh, at('2026-12-18T12:10:00Z'), noPush, undefined, async () => RUN)
+  assert.deepEqual(gh.labels(n), ['kind:prompt', 'project:benfica', 'run:benfica'])
+  assert.equal(readMarker(gh.store.get(n)!.body).startFailed, undefined)
 })
 
-test('a paused project starts no session', async () => {
+test('a paused project starts no run', async () => {
   const gh = new FakeInbox()
   gh.files['config/budgets.json'] = { projects: { benfica: { paused: true } } }
   const n = gh.add('Mine', promptBody('a'), ['kind:prompt', 'project:benfica', 'run'])
-  await runScheduler(gh, at('2026-12-18T12:00:00Z'), noPush, undefined, own(async () => assert.fail('started')))
+  await runScheduler(gh, at('2026-12-18T12:00:00Z'), noPush, undefined, async () => assert.fail('started'))
   assert.deepEqual(gh.labels(n), ['kind:prompt', 'project:benfica'])
 })
 
-test('reads the task from the pasted URL and token, and calls only that task', async () => {
-  const secret = 'https://api.anthropic.com/v1/claude_code/routines/trig_01AB/fire\nsk-ant-oat01-x_Y-z\n'
-  assert.deepEqual(readTask(secret), { id: 'trig_01AB', token: 'sk-ant-oat01-x_Y-z' })
-  assert.equal(readTask('trig_01AB'), null)
-  assert.deepEqual([...tasksFrom({ CLAUDE_TASK_WORKOUT_LOG: secret, CLAUDE_TASK_BENFICA: '' }, ['workout-log', 'benfica']).keys()], ['workout-log'])
+test('starts the Agent workflow with only the issue number and project', async () => {
   let url = ''
   let init: RequestInit | undefined
-  const start = makeStartTask((async (u: string, i: RequestInit) => {
+  const start = makeStartAgent('tok', 'gmestre98/projects-dashboard', (async (u: string, i: RequestInit) => {
     url = u
     init = i
-    return Response.json({ claude_code_session_url: 'https://claude.ai/code/session_1' })
+    return Response.json({ workflow_run_id: 7, html_url: RUN })
   }) as unknown as typeof fetch)
-  assert.equal(await start(readTask(secret)!, 7, 'Fix'), 'https://claude.ai/code/session_1')
-  assert.match(url, /routines\/trig_01AB\/fire$/)
-  assert.deepEqual(JSON.parse(init!.body as string), { text: 'Inbox issue #7: Fix' })
+  assert.equal(await start(12, 'workout-log'), RUN)
+  assert.equal(url, 'https://api.github.com/repos/gmestre98/projects-dashboard/actions/workflows/agent.yml/dispatches')
+  assert.deepEqual(JSON.parse(init!.body as string), {
+    ref: 'main',
+    inputs: { issue: '12', project: 'workout-log' },
+    return_run_details: true,
+  })
+  const quiet = makeStartAgent('tok', 'r/r', (async () => new Response(null, { status: 204 })) as unknown as typeof fetch)
+  assert.equal(await quiet(1, 'x'), null)
+  const refused = makeStartAgent('tok', 'r/r', (async () => new Response('nope', { status: 403 })) as unknown as typeof fetch)
+  await assert.rejects(refused(1, 'x'), /error 403/)
 })

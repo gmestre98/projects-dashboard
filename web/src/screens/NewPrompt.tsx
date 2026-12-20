@@ -197,7 +197,7 @@ export function NewPrompt({
       )}
       {mode === 'run' && (
         <p className="meta">
-          An agent picks it up within the hour, once the project's current prompt is done.
+          An agent picks it up within a few minutes, once the project's current prompt is done.
         </p>
       )}
       {preview && <p className="meta">{preview}</p>}

@@ -116,6 +116,7 @@ class KitTest(unittest.TestCase):
         for p in self.patches:
             p.start()
         os.environ.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
+        os.environ.pop("PD_SESSION_URL", None)
         os.environ.pop("PD_SESSION_ID", None)
         os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
         self.gh = FakeGitHub()
@@ -138,6 +139,12 @@ class KitTest(unittest.TestCase):
         body = pd_common.write_marker(body, {"a": 2, "b": [1]})
         self.assertEqual(pd_common.read_marker(body), {"a": 2, "b": [1]})
         self.assertEqual(body.count("projects-dashboard:"), 1)
+
+    def test_agent_run_link_is_the_session_link(self):
+        run = "https://github.com/gmestre98/projects-dashboard/actions/runs/42"
+        with mock.patch.dict(os.environ, {"PD_SESSION_URL": run}):
+            self.assertEqual(pd_common.session_link(), run)
+        self.assertEqual(pd_common.read_marker(pd_common.write_marker("b", {"session": run})), {"session": run})
 
     def test_marker_stores_the_session_id_and_reads_the_link(self):
         link = "https://claude.ai/code/session_1"

@@ -115,7 +115,7 @@ def release_next(gh: GitHub, st: dict[str, Any], cfg: dict[str, Any]) -> None:
     try:
         if project != "*":
             gh.release_next(project)
-    except Exception as e:  # the scheduler releases it within 30 minutes anyway
+    except Exception as e:  # the scheduler releases it within 5 minutes anyway
         log_error(f"release next: {e}")
 
 

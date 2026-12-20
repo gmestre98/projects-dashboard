@@ -104,6 +104,10 @@ def now_iso() -> str:
 
 
 def session_link() -> str | None:
+    """The link the owner opens: an Agent run's log (PD_SESSION_URL) or the cloud session."""
+    run = os.environ.get("PD_SESSION_URL")
+    if run:
+        return run
     rid = os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
     if not rid:
         return None
